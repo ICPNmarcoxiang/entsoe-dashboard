@@ -55,6 +55,19 @@ function radialTexture(inner, outer, size = 512) {
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
+// The map data is cut to a rectangle: land and borders fade out towards its edges, so the map has no hard end.
+const edgeFade = { uBox: { value: null }, uFade: { value: 6 } };
+function fadeAtEdges(mat) {
+  mat.transparent = true;
+  mat.onBeforeCompile = sh => {
+    sh.uniforms.uBox = edgeFade.uBox; sh.uniforms.uFade = edgeFade.uFade;
+    sh.vertexShader = 'varying vec2 vEdgeP;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n  vEdgeP = transformed.xy;');
+    sh.fragmentShader = 'uniform vec4 uBox; uniform float uFade; varying vec2 vEdgeP;\n' + sh.fragmentShader.replace('#include <fog_fragment>',
+      'float edgeD = min(min(vEdgeP.x - uBox.x, uBox.z - vEdgeP.x), min(vEdgeP.y - uBox.y, uBox.w - vEdgeP.y));\n  gl_FragColor.a *= smoothstep(0.0, uFade, edgeD);\n  #include <fog_fragment>');
+  };
+  return mat;
+}
+let geoBox = null; // lon/lat bounds of the map data
 const hex = n => '#' + n.toString(16).padStart(6, '0');
 
 let geoPromise = null;
@@ -126,7 +139,7 @@ export class PowerMap {
     this.sun = sun;
 
     this.controls = new OrbitControls(camera, renderer.domElement);
-    Object.assign(this.controls, { enableDamping: true, dampingFactor: 0.08, maxPolarAngle: 1.2, rotateSpeed: 0.6, zoomSpeed: 0.8 });
+    Object.assign(this.controls, { enableDamping: true, dampingFactor: 0.08, maxPolarAngle: 1.2, rotateSpeed: 0.6, enableZoom: false }); // fixed framing: no wheel or pinch zoom, the page scrolls normally
     this.controls.addEventListener('change', () => { this.dirty = true; this.lastMove = performance.now(); });
     this.reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
     // phones and tablets: no bloom pass (battery, heat); the night look stays
@@ -242,8 +255,16 @@ export class PowerMap {
 
     // land: solid slabs; the zone is a lit plate
     this.pickables = [];
-    const landMat = new THREE.MeshStandardMaterial({ color: M.land, roughness: 0.85, metalness: 0.1 });
-    const nbMat = new THREE.MeshStandardMaterial({ color: M.neighbour, roughness: 0.8, metalness: 0.1 });
+    if (!geoBox) {
+      geoBox = [Infinity, Infinity, -Infinity, -Infinity];
+      for (const f of this.features.values()) for (const poly of polygonsOf(f.geometry)) for (const [x, y] of poly[0]) {
+        geoBox[0] = Math.min(geoBox[0], x); geoBox[1] = Math.min(geoBox[1], y); geoBox[2] = Math.max(geoBox[2], x); geoBox[3] = Math.max(geoBox[3], y);
+      }
+    }
+    const b0 = this.proj([geoBox[0], geoBox[1]]); const b1 = this.proj([geoBox[2], geoBox[3]]);
+    edgeFade.uBox.value = new THREE.Vector4(b0[0], b0[1], b1[0], b1[1]);
+    const landMat = fadeAtEdges(new THREE.MeshStandardMaterial({ color: M.land, roughness: 0.85, metalness: 0.1 }));
+    const nbMat = fadeAtEdges(new THREE.MeshStandardMaterial({ color: M.neighbour, roughness: 0.8, metalness: 0.1 }));
     const plateMat = new THREE.MeshStandardMaterial({ color: M.plate, roughness: 0.5, emissive: M.plate, emissiveIntensity: night ? 0.35 : 0.2 });
     const keyOfPart = part => [...neighbourKeys].find(n => partsOf(n).includes(part)) ?? part;
     const seg = { edge: [], nb: [], zone: [], top: [] };
@@ -262,7 +283,7 @@ export class PowerMap {
     const lines = (arr, color, opacity) => {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
-      const l = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color, transparent: true, opacity, blending: glow, depthWrite: false }));
+      const l = new THREE.LineSegments(g, fadeAtEdges(new THREE.LineBasicMaterial({ color, transparent: true, opacity, blending: glow, depthWrite: false })));
       this.world.add(l);
       return l;
     };

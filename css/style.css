@@ -32,6 +32,8 @@
   --shadow-2: 0 18px 48px rgba(0, 0, 0, .55);
   --map-bg: radial-gradient(700px 320px at 50% 0%, rgba(61, 99, 255, .20), transparent 70%), linear-gradient(180deg, #0c0d14, #0a0b10);
   --map-grid: rgba(255, 255, 255, .035);
+  --scroll-thumb: rgba(255, 255, 255, .14);
+  --scroll-thumb-hover: rgba(106, 134, 255, .7);
   --label-bg: rgba(9, 15, 38, .62);
   --label-border: rgba(110, 150, 255, .28);
   --label-text: #eef0f6;
@@ -39,6 +41,8 @@
 :root[data-theme="light"] {
   color-scheme: light;
   --bg: #eef0f5;
+  --scroll-thumb: rgba(16, 24, 40, .18);
+  --scroll-thumb-hover: rgba(61, 99, 255, .6);
   --bg-glow: radial-gradient(1200px 520px at 60% -200px, rgba(61, 99, 255, .14), transparent 70%);
   --surface-1: #ffffff;
   --surface-2: #f5f6f9;
@@ -353,6 +357,16 @@ table.data .sw { display: inline-block; width: 10px; height: 10px; border-radius
 .msg .x:hover { color: var(--text-primary); }
 .msg details { margin-top: 4px; font-size: 12px; color: var(--text-secondary); }
 .msg summary { cursor: pointer; }
+
+/* ---------- scrollbars: thin, rounded, in the theme's colours ---------- */
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--scroll-thumb); border-radius: 10px; border: 3px solid transparent; background-clip: padding-box; }
+::-webkit-scrollbar-thumb:hover { background: var(--scroll-thumb-hover); background-clip: padding-box; }
+::-webkit-scrollbar-corner { background: transparent; }
+@supports (-moz-appearance: none) {
+  * { scrollbar-width: thin; scrollbar-color: var(--scroll-thumb) transparent; }
+}
 
 /* ---------------- 3D map ---------------- */
 .mapbox {
