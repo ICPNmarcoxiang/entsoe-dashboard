@@ -483,6 +483,27 @@ img.flag { width: 16px; height: 12px; border-radius: 2px; object-fit: cover; fle
 .map-label.zone .price { font-weight: 600; font-size: 15px; }
 .map-label.zone.fixed { left: 14px; top: 14px; transform: none !important; align-items: flex-start; z-index: 3; }
 .map-label.zone span { color: rgba(255, 255, 255, .8); }
+/* the zone's summed production: one stacked bar + the top sources, and where it ranks on the coloured map */
+.map-label.zone.fixed { min-width: 280px; max-width: 340px; white-space: normal; padding: 10px 13px 11px;
+  background: linear-gradient(160deg, color-mix(in srgb, var(--label-bg) 96%, #3d63ff), var(--label-bg)); color: var(--label-text);
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent); box-shadow: 0 10px 30px rgba(0, 0, 0, .35), 0 0 22px -4px color-mix(in srgb, var(--accent) 55%, transparent); }
+.map-label.zone.fixed span, .map-label.zone.fixed .zleg span, .map-label.zone.fixed .zrank { color: var(--text-secondary); }
+.map-label.zone.fixed .zleg b, .map-label.zone.fixed .zrank b, .map-label.zone.fixed .price { color: var(--text-primary); }
+.map-label.zone .ztag { font-size: 9.5px; text-transform: uppercase; letter-spacing: .1em; color: var(--accent-2) !important; font-weight: 600; margin-bottom: 2px; }
+.map-label.zone.fixed .zrank { border-top-color: var(--border); }
+.map-label.zone.fixed .zbar { background: var(--surface-2); box-shadow: 0 0 0 1px var(--border) inset; }
+.map-label.zone .zmix { width: 100%; margin-top: 8px; }
+.map-label.zone .zbar { display: flex; height: 12px; border-radius: 6px; overflow: hidden; background: rgba(255, 255, 255, .14); box-shadow: 0 0 0 1px rgba(255, 255, 255, .12) inset; }
+.map-label.zone .zbar i { display: block; height: 100%; background: var(--c); box-shadow: 0 0 10px var(--c); transition: width .3s ease; }
+.map-label.zone .zbar i + i { border-left: 1px solid rgba(0, 0, 0, .25); }
+.map-label.zone .zleg { display: flex; flex-wrap: wrap; gap: 3px 10px; margin-top: 6px; font-size: 10.5px; }
+.map-label.zone .zleg span { display: inline-flex; align-items: center; gap: 4px; color: rgba(255, 255, 255, .85); }
+.map-label.zone .zleg b { font-weight: 600; color: #fff; font-variant-numeric: tabular-nums; }
+.map-label.zone .zleg i, .map-label.zone .zrank i { width: 7px; height: 7px; border-radius: 2px; background: var(--c); box-shadow: 0 0 6px var(--c); flex: none; }
+.map-label.zone .zrank { display: flex; align-items: center; gap: 6px; width: 100%; margin-top: 8px; padding-top: 7px; border-top: 1px solid rgba(255, 255, 255, .18); font-size: 11px; color: rgba(255, 255, 255, .85); }
+.map-label.zone .zrank b { color: #fff; font-weight: 600; }
+.map-label.zone .zrank i { border-radius: 50%; }
+.map-label.zone [hidden] { display: none !important; }
 .map-label.nb { border-left: 3px solid var(--c, #9a9a9a); align-items: flex-start; box-shadow: 0 8px 24px rgba(0, 0, 0, .28), -4px 0 14px -6px var(--c, transparent); }
 .map-label.nb span { color: var(--pos); font-variant-numeric: tabular-nums; }
 .map-label.nb.exp span { color: var(--neg); }
@@ -649,6 +670,16 @@ img.flag { width: 16px; height: 12px; border-radius: 2px; object-fit: cover; fle
   .map-label.zone .price { font-size: 13px; }
   .map-label.nb em { display: none; } /* small screens: the panel below says the flows are net */
   .map-label.zone .sub { display: none; }
+  .map-label.zone.fixed { min-width: 0; max-width: 62%; left: 8px; top: 8px; padding: 7px 9px 8px; }
+  .map-label.zone .ztag, .map-label.zone .zleg { display: none; }
+  .map-label.zone .zmix { margin-top: 5px; }
+  .map-label.zone .zrank { font-size: 10px; margin-top: 5px; padding-top: 5px; }
+  /* coloured-map picker: one slim row along the bottom of the map */
+  .map-choro { top: 290px; left: 8px; right: 8px; min-width: 0; padding: 5px 7px; flex-direction: row; align-items: center; gap: 8px; }
+  .map-choro .mc-tabs { flex: none; }
+  .map-choro .mc-tabs button { font-size: 10.5px; padding: 3px 6px; }
+  .map-choro .mc-title, .map-choro .mc-note { display: none; }
+  .map-choro .mc-scale { flex: 1; min-width: 0; gap: 5px; font-size: 9.5px; }
   .map-legend { display: none; }
 }
 @media (max-width: 480px) {

@@ -327,6 +327,19 @@ export class PowerMap {
     box.querySelector('.mc-lo').textContent = S.diverging ? `${this.choroText(lo, metric)} export` : this.choroText(lo, metric);
     box.querySelector('.mc-hi').textContent = S.diverging ? `${this.choroText(hi, metric)} import` : this.choroText(hi, metric);
     const nz = new Set([...partVal.values()].map(o => o.z)).size;
+    const zr = this.zoneLabel?.el?.querySelector('.zrank');
+    if (zr) {
+      const own = entries.find(([z]) => z === this.area);
+      if (own && entries.length > 1) {
+        const sorted = entries.map(([, v]) => v).sort((a, b) => b - a);
+        const rank = sorted.indexOf(own[1]) + 1;
+        const ord = n => n + (n % 10 === 1 && n % 100 !== 11 ? 'st' : n % 10 === 2 && n % 100 !== 12 ? 'nd' : n % 10 === 3 && n % 100 !== 13 ? 'rd' : 'th');
+        const what = { price: 'most expensive', renew: 'greenest', net: 'biggest importer' }[metric];
+        const [r, g, b] = rampColor(S.stops, (own[1] - lo) / (hi - lo));
+        zr.innerHTML = `<i style="--c:rgb(${(r * 255) | 0},${(g * 255) | 0},${(b * 255) | 0})"></i>${esc(P ? S.label : S.hourLabel)} <b>${esc(this.choroText(own[1], metric))}</b> · ${rank === 1 ? 'the' : ord(rank)} ${what} of ${entries.length}`;
+        zr.hidden = false;
+      } else zr.hidden = true;
+    }
     box.querySelector('.mc-note').textContent = `${nz} zone${nz === 1 ? '' : 's'} with data${this.choroNote ? ' · ' + this.choroNote : ''} · grey: no data`;
     this.dirty = true;
   }
@@ -802,7 +815,7 @@ export class PowerMap {
     // the zone's card sits in the top-left corner, so the hub and its lines stay clear
     const zel = document.createElement('div');
     zel.className = 'map-label zone fixed';
-    zel.innerHTML = `<b class="zn">${flagImg(this.area)}${esc(AREA_BY_KEY[this.area]?.label ?? this.area)}</b><span class="price"></span><span class="sub"></span>`;
+    zel.innerHTML = `<span class="ztag">Reference zone</span><b class="zn">${flagImg(this.area)}${esc(AREA_BY_KEY[this.area]?.label ?? this.area)}</b><span class="price"></span><span class="sub"></span><div class="zmix" aria-label="Production by source"><div class="zbar"></div><div class="zleg"></div></div><div class="zrank"></div>`;
     this.labels.appendChild(zel);
     this.zoneLabel = { el: zel, pos: new THREE.Vector3(zc[0], zc[1], 0) };
     // busy zones (e.g. DE-LU has ~12 borders): full cards for the 6 biggest flows, compact chips for the rest
@@ -918,6 +931,20 @@ export class PowerMap {
       if (prod > 0) sub = `${txt(prod, genUnit)} ${verb}${top && top[1] > 0 ? ` · mostly ${top[0].name.toLowerCase()}` : ''}`;
     }
     zl.querySelector('.sub').textContent = sub;
+    // summed production of the zone: one stacked bar (same colours as the Generation mix chart)
+    {
+      const own = this.layers.map((L, k) => ({ name: L.name, color: L.color, v: Math.max(0, lv[k] || 0) })).filter(o => o.name !== 'Net imports' && o.v > 0);
+      const tot = own.reduce((a, o) => a + o.v, 0);
+      const mix = zl.querySelector('.zmix');
+      mix.hidden = !(tot > 0);
+      if (tot > 0) {
+        own.sort((a, b) => b.v - a.v);
+        mix.querySelector('.zbar').innerHTML = own.map(o => `<i style="width:${((100 * o.v) / tot).toFixed(2)}%;--c:${o.color}" title="${esc(o.name)} ${fmtNum((100 * o.v) / tot, 0)} %"></i>`).join('');
+        const top = own.slice(0, 4);
+        const rest = tot - top.reduce((a, o) => a + o.v, 0);
+        mix.querySelector('.zleg').innerHTML = top.map(o => `<span><i style="--c:${o.color}"></i>${esc(o.name)} <b>${fmtNum((100 * o.v) / tot, 0)}%</b></span>`).join('') + (rest / tot > 0.005 ? `<span><i style="--c:#8a8fa3"></i>Rest <b>${fmtNum((100 * rest) / tot, 0)}%</b></span>` : '');
+      }
+    }
     for (const L of this.labelItems) L.size = null;
     const last = this.lastIndex ?? R.t.length - 1;
     const when = P ? fmtRange(R.t[0], R.t[last]) : fmtLocal(R.t[i], R.res);
