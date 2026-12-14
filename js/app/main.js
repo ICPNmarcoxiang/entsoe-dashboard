@@ -231,7 +231,7 @@ function initSidebar() {
     $(id).querySelectorAll('button').forEach(b => { b.onclick = () => { state[key] = b.dataset.v; changed(false); }; });
   }
   $('tz').onchange = () => { state.tz = $('tz').value; changed(true); };
-  $('loadBtn').onclick = () => { document.body.classList.remove('sidebar-open'); $('sidebarToggle').setAttribute('aria-expanded', 'false'); loadExplorer(true); };
+  $('loadBtn').onclick = () => { document.body.classList.remove('sidebar-open'); $('sidebarToggle').setAttribute('aria-expanded', 'false'); loadExplorer('refresh'); };
 }
 
 function presetRange(v) {
@@ -359,14 +359,16 @@ export async function loadExplorer(explicit) {
     renderCurrent();
     return;
   }
-  if (live && days > 400 && explicit !== 'confirmed') {
+  const refresh = live && String(explicit).startsWith('refresh');
+  if (refresh && days > 400 && explicit !== 'refresh-confirmed') {
     const reqs = estimateRequests(dsIds, start, end);
     const b = message('warn', `This period is ${Math.round(days)} days: up to ~${reqs} API requests if nothing is cached. <button class="linkbtn">Load anyway</button>`);
-    b.querySelector('.linkbtn').onclick = () => { b.remove(); loadExplorer('confirmed'); };
+    b.querySelector('.linkbtn').onclick = () => { b.remove(); loadExplorer('refresh-confirmed'); };
     return;
   }
   const btn = $('loadBtn');
-  btn.disabled = true; btn.textContent = '↻ Loading…';
+  btn.disabled = true; btn.textContent = refresh ? '↻ Updating…' : '↻ Loading…';
+  app.loader.refresh = refresh;
   $('loadState').textContent = `Loading ${areaName(state.zone)}…`;
   $('progress').hidden = false;
   $('progressBar').style.width = '0%';
@@ -382,7 +384,8 @@ export async function loadExplorer(explicit) {
     const used = ['mem', 'cache', 'snapshot', 'live'].map(k => [k, st[k] - before[k]]).filter(([, n]) => n > 0);
     const tech = `${dsIds.length} dataset(s), ${frame.cols.size} series. Chunks from ${used.map(([k, n]) => `${k === 'mem' ? 'memory' : k}: ${n}`).join(', ') || '–'}.`;
     $('loadInfo').textContent = '';
-    $('loadState').innerHTML = `<i class="dot ok"></i>Showing <b>${esc(areaName(state.zone))}</b> · ${frame.cols.size} series`;
+    const asked = st.live - before.live;
+    $('loadState').innerHTML = `<i class="dot ok"></i>Showing <b>${esc(areaName(state.zone))}</b> · ${refresh ? (asked ? `updated from ENTSO-E (${asked} request${asked === 1 ? '' : 's'})` : 'already up to date') : asked ? `${asked} missing part${asked === 1 ? '' : 's'} fetched` : 'saved data'}`;
     $('loadState').title = tech;
     if (frame.errors?.length) message('error', `Some data could not be loaded (${frame.errors.length}).`, frame.errors);
     if (frame.missing?.length) message('warn', `<b>Some charts are empty because they need an access key.</b> Without one, only the openly published data (cross-border flows and imbalance) can be shown. Add your ENTSO-E token or the snapshot passphrase in <a href="#" data-goto="settings">Setup</a> to see prices, generation and demand.`, frame.missing);
@@ -391,7 +394,7 @@ export async function loadExplorer(explicit) {
     const slow = warn.filter(w => !stale.includes(w) && /timed out|did not answer|busy|No answer from the relay|HTTP 5\d\d/i.test(w));
     const other = warn.filter(w => !stale.includes(w) && !slow.includes(w));
     if (stale.length) message('info', `ENTSO-E didn't respond for ${stale.length} part(s) of this period, so older saved data is shown there.`, stale);
-    if (slow.length) message('warn', `${slow.length} request(s) got no answer from ENTSO-E (its servers are slow or overloaded right now). Those series are blank; try <b>↻ Reload</b> (left) again later.`, slow);
+    if (slow.length) message('warn', `${slow.length} request(s) got no answer from ENTSO-E (its servers are slow or overloaded right now). Those series are blank; try <b>↻ Update</b> (left) again later.`, slow);
     if (other.length) message('info', `${other.length} request(s) returned an error from ENTSO-E (often a border or item with no published data).`, other);
     renderCurrent();
   } catch (e) {
@@ -399,8 +402,9 @@ export async function loadExplorer(explicit) {
     message('error', esc(e.message) + (e.status === 401 ? ' Check the token in <b>Setup</b>.' : ''));
     $('loadState').innerHTML = '<i class="dot bad"></i>Could not load: see the message above';
   } finally {
+    app.loader.refresh = false;
     if (seq === loadSeq) {
-      btn.disabled = false; btn.textContent = '↻ Reload';
+      btn.disabled = false; btn.textContent = '↻ Update';
       setTimeout(() => { $('progress').hidden = true; }, 400);
     }
   }
@@ -530,8 +534,8 @@ async function loadChoro(frame, R) {
   const own = resampleFor(frame, idsOf(frame));
   if (pick(own)) out[state.zone] = { R: own };
   const snapAreas = app.snapshot.summary()?.areas ?? [];
-  const live = !!app.loader.client;
-  const zones = [...new Set([...snapAreas, ...(live ? AREA_BY_KEY[state.zone]?.neighbours ?? [] : [])])].filter(z => z !== state.zone && AREA_BY_KEY[z]);
+  // only zones with a saved copy (no API calls just to colour the map)
+  const zones = [...new Set(snapAreas)].filter(z => z !== state.zone && AREA_BY_KEY[z]);
   const { start, end } = rangeUtc(state.zone);
   map.setChoro({ ...out }, zones.length ? `loading 0/${zones.length}` : '');
   let k = 0;

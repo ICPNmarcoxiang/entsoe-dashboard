@@ -7,7 +7,7 @@ import { fmtLocal, fmtRange } from '../core/time.js';
 import { borderLayout } from './charts.js';
 import { fmtNum, esc } from './format.js';
 import { THEME } from './theme.js';
-import { renderHud, readable } from './maphud.js';
+import { renderHud, readable, morph } from './maphud.js';
 import { flagImg } from './flags.js';
 
 // Bidding zones made of several shapes in geo/zones.geojson.
@@ -313,8 +313,9 @@ export class PowerMap {
       const tv = (pv.v - lo) / (hi - lo);
       const [r, g, b] = rampColor(S.stops, tv);
       const c = new THREE.Color().setRGB(r, g, b, THREE.SRGBColorSpace);
-      mat.color.copy(land).lerp(c, night ? 0.2 : 0.5);
-      mat.emissive.copy(c);
+      const fresh = !mat.userData.to;
+      mat.userData.to = { color: land.clone().lerp(c, night ? 0.2 : 0.5), emissive: c };
+      if (fresh) { mat.color.copy(mat.userData.to.color); mat.emissive.copy(c); }
       m.userData.choroPulse = { c, speed: 1.1 + 2.2 * Math.abs(S.diverging ? 2 * tv - 1 : tv), phase: (m.userData.part.length * 1.7) % 6.28 };
       m.material = mat;
     }
@@ -367,7 +368,9 @@ export class PowerMap {
       const tv = (pv.v - lo) / (hi - lo);
       const [r, g, b] = rampColor(S.stops, tv);
       const U = e.mat.uniforms;
-      U.uColor.value.setRGB(r, g, b, THREE.SRGBColorSpace);
+      e.to ??= new THREE.Color();
+      e.to.setRGB(r, g, b, THREE.SRGBColorSpace);
+      if (!e.shown) { U.uColor.value.copy(e.to); e.shown = true; }
       U.uSpeed.value = 1.1 + 2.2 * Math.abs(S.diverging ? 2 * tv - 1 : tv);
       U.uPhase.value = (part.length * 1.7) % 6.28;
       U.uNight.value = night ? 1 : 0;
@@ -376,12 +379,14 @@ export class PowerMap {
       e.group.visible = true;
     }
   }
-  tickChoro(t) {
+  tickChoro(t, dt = 0.04) {
     const G = this.choroGlow; if (!G) return;
-    for (const e of G.parts.values()) if (e.group.visible) e.mat.uniforms.uT.value = t;
+    const k = this.reduceMotion ? 1 : 1 - Math.exp(-dt * 7); // colours glide to their new value
+    for (const e of G.parts.values()) if (e.group.visible) { e.mat.uniforms.uT.value = t; if (e.to) e.mat.uniforms.uColor.value.lerp(e.to, k); }
     const night = THEME.map.bloom > 0;
     for (const m of this.pickables ?? []) {
       const P = m.userData.choroPulse; if (!P || m.material !== m.userData.choroMat) continue;
+      const to = m.material.userData.to; if (to) { m.material.color.lerp(to.color, k); m.material.emissive.lerp(to.emissive, k); }
       const pulse = 0.5 + 0.5 * Math.sin(t * P.speed + P.phase);
       m.material.emissiveIntensity = night ? 0.05 + 0.13 * pulse : 0.03 + 0.05 * pulse;
     }
@@ -488,10 +493,28 @@ export class PowerMap {
     const halfW = halfH * this.aspect;
     const cy = center.y - halfH * (1 - free); // the zone sits in the middle of the free area
     const cx = center.x + halfW * (1 - freeW);
-    Object.assign(this.camera, { left: -halfW, right: halfW, top: halfH, bottom: -halfH });
-    this.camera.position.set(cx, cy, 100);
-    this.camera.lookAt(cx, cy, 0);
+    const to = { x: cx, y: cy, h: halfH };
+    if (this.flyFrom && !this.reduceMotion) { this.fly = { from: this.flyFrom, to, t0: performance.now() }; this.flyFrom = null; }
+    else if (this.fly) this.fly.to = to; // resized while flying: aim at the new frame
+    else this.applyCam(to);
+    this.flyFrom = null;
+    this.dirty = true;
+  }
+  applyCam({ x, y, h }) {
+    const w = h * this.aspect;
+    Object.assign(this.camera, { left: -w, right: w, top: h, bottom: -h });
+    this.camera.position.set(x, y, 100);
+    this.camera.lookAt(x, y, 0);
     this.camera.updateProjectionMatrix();
+  }
+  tickFly() {
+    const F = this.fly; if (!F) return;
+    const e0 = Math.min(1, (performance.now() - F.t0) / 950);
+    const e = e0 < 0.5 ? 4 * e0 ** 3 : 1 - (-2 * e0 + 2) ** 3 / 2;
+    // zoom out a little mid-way, like a flight
+    const lift = 1 + 0.18 * Math.sin(Math.PI * e0) * Math.min(1, Math.hypot(F.to.x - F.from.x, F.to.y - F.from.y) / (F.to.h * 2));
+    this.applyCam({ x: F.from.x + (F.to.x - F.from.x) * e, y: F.from.y + (F.to.y - F.from.y) * e, h: (F.from.h + (F.to.h - F.from.h) * e) * lift });
+    if (e0 >= 1) this.fly = null;
     this.dirty = true;
   }
 
@@ -500,8 +523,14 @@ export class PowerMap {
   async update(frame, R, opts) {
     await this.ready;
     this.stop();
+    // remember where the camera looked (lon/lat), to fly from there to the new zone
+    this.oldLL = this.proj && this.camera && this.inv ? { ll: this.inv(this.camera.position.x, this.camera.position.y), h: this.camera.top } : null;
+    const sameZone = this.area === frame.area;
+    this.sameZone = sameZone;
     this.R = R;
     this.area = frame.area;
+    this.fly = null;
+    if (!sameZone && this.renderer && !this.reduceMotion) { const cv = this.renderer.domElement; cv.style.transition = 'none'; cv.style.opacity = '0.25'; requestAnimationFrame(() => requestAnimationFrame(() => { cv.style.transition = 'opacity .6s ease'; cv.style.opacity = '1'; })); }
     this.opts = opts;
     this.disposeWorld();
 
@@ -513,6 +542,7 @@ export class PowerMap {
     const c = this.centroid(this.area);
     const k = Math.cos((c[1] * Math.PI) / 180);
     this.proj = ([lon, lat]) => [(lon - c[0]) * k, lat - c[1]];
+    this.inv = (x, y) => [x / k + c[0], y + c[1]];
 
     this.span0 = 8;
     // borders and their colours (same as the Cross-border panel)
@@ -797,6 +827,8 @@ export class PowerMap {
     this.u = span / 40;
     this.viewCenter = center;
     this.view = { center, size };
+    if (this.oldLL && !this.sameZone) { const q = this.proj(this.oldLL.ll); this.flyFrom = { x: q[0], y: q[1], h: this.oldLL.h }; }
+    this.oldLL = null;
     this.scene.fog = null;
     this.frameView();
     this.sun.position.set(center.x - span * 0.6, center.y - span * 0.9, span * 1.6);
@@ -945,7 +977,7 @@ export class PowerMap {
       mix.hidden = !(tot > 0);
       if (tot > 0) {
         own.sort((a, b) => b.v - a.v);
-        mix.querySelector('.zbar').innerHTML = own.map(o => `<i style="width:${((100 * o.v) / tot).toFixed(2)}%;--c:${o.color}" title="${esc(o.name)} ${fmtNum((100 * o.v) / tot, 0)} %"></i>`).join('');
+        morph(mix.querySelector('.zbar'), own.map(o => `<i style="width:${((100 * o.v) / tot).toFixed(2)}%;--c:${o.color}" title="${esc(o.name)} ${fmtNum((100 * o.v) / tot, 0)} %"></i>`).join(''));
         const top = own.slice(0, 4);
         const rest = tot - top.reduce((a, o) => a + o.v, 0);
         mix.querySelector('.zleg').innerHTML = top.map(o => `<span><i style="--c:${o.color}"></i>${esc(o.name)} <b>${fmtNum((100 * o.v) / tot, 0)}%</b></span>`).join('') + (rest / tot > 0.005 ? `<span><i style="--c:#8a8fa3"></i>Rest <b>${fmtNum((100 * rest) / tot, 0)}%</b></span>` : '');
@@ -1038,8 +1070,9 @@ export class PowerMap {
       h.halo.material.opacity = 0.55 * (1 - ph) ** 1.6;
       if (h.star) h.star.material.opacity = 0.85 + 0.15 * Math.sin(t * 1.7);
     }
+    this.tickFly();
     this.tickHover(t);
-    this.tickChoro(t);
+    this.tickChoro(t, dt);
     for (const r of this.pulses ?? []) {
       const ph = (t * 0.28 + r.userData.k / 3) % 1;
       r.scale.setScalar(this.u * (2 + 9 * ph));

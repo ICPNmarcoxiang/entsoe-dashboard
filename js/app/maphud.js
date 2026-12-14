@@ -20,6 +20,28 @@ function qty(v, unit) {
 }
 
 /**
+ * Replace host's content, letting every bar glide from its old length to the new one
+ * (bars are elements with an inline width or flex-basis; matched by position and colour).
+ */
+export function morph(host, html) {
+  const SEL = '[style*="width"], [style*="flex-basis"]';
+  const sig = e => `${e.parentElement?.className}|${e.className}|${e.style.getPropertyValue('--c')}`;
+  const old = [...host.querySelectorAll(SEL)].map(e => ({ s: sig(e), w: e.style.width, b: e.style.flexBasis }));
+  host.innerHTML = html;
+  if (!old.length || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const now = [...host.querySelectorAll(SEL)];
+  const fin = [];
+  now.forEach((e, k) => {
+    const o = old[k]; if (!o || o.s !== sig(e)) return;
+    const w = e.style.width; const b = e.style.flexBasis;
+    if ((w && w !== o.w) || (b && b !== o.b)) { fin.push([e, w, b]); if (w) e.style.width = o.w; if (b) e.style.flexBasis = o.b; }
+  });
+  if (!fin.length) return;
+  void host.offsetWidth; // apply the old lengths, then let the CSS transition run to the new ones
+  for (const [e, w, b] of fin) { if (w) e.style.width = w; if (b) e.style.flexBasis = b; }
+}
+
+/**
  * @param host  .map-hud element
  * @param d     { period, when (the reference period or hour, shown on every panel), layers:[{name,color,v}], unit, load, loadUnit, price, priceUnit, net, flows:[{nb,color,v,unit}] }
  */
@@ -113,5 +135,5 @@ export function renderHud(host, d) {
       <p class="sh-note">Each bar is 100%: every country's share of the zone's imports (top) and exports (bottom). Counted hour by hour, so an hour of export is not subtracted from the imports. Colours match the lines on the map.</p>
     </section>`);
   }
-  host.innerHTML = panels.join('');
+  morph(host, panels.join(''));
 }

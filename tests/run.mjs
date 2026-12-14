@@ -185,6 +185,12 @@ await test('ENTSO-E internal timeout is retried; live failure falls back to snap
   const snapChunk = { v: 1, ds: 'price', area: 'FR', chunk, fetched: Date.UTC(2024, 1, 1), series: [{ id: 'price', kind: 'price', unit: 'EUR/MWh', label: 'p', segs: [{ s: Date.UTC(2024, 0, 1), r: 'PT60M', v: [50] }] }], warnings: [] };
   const snapshot = { has: () => true, get: async () => snapChunk, fetchedAt: () => 0, isPartial: () => false };
   const loader = new Loader({ client: dead, snapshot });
+  // without Update, a saved copy is used as it is: no API call at all
+  const f0 = await loader.load('FR', ['price'], Date.UTC(2024, 0, 1), Date.UTC(2024, 0, 1, 1));
+  assert.equal(f0.col('price').data[0], 50); assert.equal(loader.stats.live, 0);
+  assert.ok(!f0.warnings.some(w => /live update failed/.test(w)));
+  // Update pressed: the API is asked, and its failure falls back to the saved copy
+  loader.refresh = true; loader.mem.clear();
   const f = await loader.load('FR', ['price'], Date.UTC(2024, 0, 1), Date.UTC(2024, 0, 1, 1));
   assert.equal(f.col('price').data[0], 50);
   assert.ok(f.warnings.some(w => /live update failed/.test(w)));

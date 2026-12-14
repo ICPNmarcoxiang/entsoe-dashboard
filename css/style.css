@@ -885,3 +885,15 @@ img.flag { width: 16px; height: 12px; border-radius: 2px; object-fit: cover; fle
 .map-stage .map-label, .map-stage .map-tip, .map-stage .map-legend, .map-stage .map-choro, .map-stage .hud-card,
 body.app-explorer .hud-card { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
 .map-stage .map-label:not(.zone), .map-stage .map-tip, .map-stage .map-choro, body.app-explorer .hud-card { background: color-mix(in srgb, var(--surface-1) 94%, transparent); }
+
+/* ---- smooth changes ---- */
+.hc-split i { transition: width .35s ease; }
+.hc-bal .tr i, .hc-row .tr i, .hud-flow .track i { transition: width .35s ease, left .35s ease; }
+.map-labels .map-label { animation: lblIn .35s ease both; }
+@keyframes lblIn { from { opacity: 0; } }
+.hero .tile { animation: tileIn .4s cubic-bezier(.2, .8, .2, 1) both; }
+.hero .tile:nth-child(3) { animation-delay: .04s; } .hero .tile:nth-child(4) { animation-delay: .08s; } .hero .tile:nth-child(5) { animation-delay: .12s; } .hero .tile:nth-child(6) { animation-delay: .16s; }
+@keyframes tileIn { from { opacity: 0; transform: translateY(6px); } }
+
+.map-choro .mc-bar { transition: background .4s ease; }
+@media (prefers-reduced-motion: reduce) { .map-labels .map-label, .hero .tile { animation: none; } }

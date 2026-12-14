@@ -26,6 +26,7 @@ export class Loader {
     this.mode = mode;
     this.mem = new Map();
     this.stats = { mem: 0, cache: 0, snapshot: 0, live: 0, failed: 0 };
+    this.refresh = false; // true only while the person asked for the latest data (Update button)
   }
 
   fresh(entry, chunk, now = Date.now()) {
@@ -39,17 +40,20 @@ export class Loader {
   async getChunk(dsId, area, chunk) {
     const key = chunkKey(dsId, area, chunk.id);
     const live = this.mode !== 'snapshot' && this.client;
+    // The API is asked only for chunks we have no copy of, or for out-of-date ones when the
+    // person presses Update (this.refresh) or picked "Live only": saved copies are used as they are.
+    const update = this.refresh || this.mode === 'live';
     const m = this.mem.get(key);
-    if (m && (this.fresh(m, chunk) || !live)) { this.stats.mem++; return m; }
+    if (m && (this.fresh(m, chunk) || !live || !update)) { this.stats.mem++; return m; }
 
     if (this.store && this.mode !== 'live') {
       const c = await this.store.get(key).catch(() => null);
-      if (c && (this.fresh(c, chunk) || !live)) { this.mem.set(key, c); this.stats.cache++; return c; }
+      if (c && (this.fresh(c, chunk) || !live || !update)) { this.mem.set(key, c); this.stats.cache++; return c; }
     }
     if (this.snapshot && this.mode !== 'live' && this.snapshot.has(key)) {
       const fetchedAt = this.snapshot.fetchedAt(key);
       const partial = this.snapshot.isPartial?.(key);
-      if (!live || (fetchedAt >= chunk.end + SETTLED_AFTER && !partial)) {
+      if (!live || !update || (fetchedAt >= chunk.end + SETTLED_AFTER && !partial)) {
         const s = await this.snapshot.get(key).catch(() => null);
         if (s) { this.mem.set(key, s); this.stats.snapshot++; return s; }
       }
