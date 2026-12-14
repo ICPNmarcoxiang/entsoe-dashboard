@@ -43,8 +43,33 @@ async function loadThree() {
 }
 
 // Dot-matrix land: points on a global lon/lat grid that fall inside the shapes (scanline fill).
-const DOT_LAT = 0.2;
-const DOT_LON = 0.3;
+const DOT_LAT = 0.1;
+const DOT_LON = 0.15;
+// "city lights": a fine grid, each point jittered and kept with a probability from clustered noise, so the land
+// reads like the night side of a globe. Purely decorative (not population data); deterministic, so it never flickers.
+const hash2 = (x, y) => { const h = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return h - Math.floor(h); };
+function vnoise(x, y) {
+  const xi = Math.floor(x); const yi = Math.floor(y); const xf = x - xi; const yf = y - yi;
+  const sx = xf * xf * (3 - 2 * xf); const sy = yf * yf * (3 - 2 * yf);
+  const a = hash2(xi, yi); const b = hash2(xi + 1, yi); const c = hash2(xi, yi + 1); const d = hash2(xi + 1, yi + 1);
+  return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
+}
+const lightCache = new Map();
+function lightsOf(key, geometry) {
+  if (lightCache.has(key)) return lightCache.get(key);
+  const grid = dotsOf(key, geometry); const out = [];
+  for (let k = 0; k < grid.length; k += 2) {
+    const lon = grid[k]; const lat = grid[k + 1];
+    const n = 0.65 * vnoise(lon * 0.9, lat * 0.9) + 0.35 * vnoise(lon * 3.1 + 17, lat * 3.1 + 5);
+    const keep = Math.min(1, Math.max(0, (n - 0.42) * 2.6)) * 0.85 + 0.04;
+    if (hash2(lon * 3.7, lat * 5.3) > keep) continue;
+    const jx = (hash2(lon, lat * 1.7) - 0.5) * DOT_LON; const jy = (hash2(lon * 2.3, lat) - 0.5) * DOT_LAT;
+    const b = Math.pow(hash2(lon * 9.1, lat * 7.7), 3.5) * (0.4 + n); // few bright cities, many faint towns
+    out.push(lon + jx, lat + jy, Math.min(1, b));
+  }
+  lightCache.set(key, out);
+  return out;
+}
 const dotCache = new Map();
 function dotsOf(key, geometry) {
   if (dotCache.has(key)) return dotCache.get(key);
@@ -77,6 +102,17 @@ function radialTexture(inner, outer, size = 512) {
   const grad = g.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
   grad.addColorStop(0, inner); grad.addColorStop(1, outer);
   g.fillStyle = grad; g.fillRect(0, 0, size, size);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+// a flat, crisp disc (no glossy gradient) for the land's dot grid
+function discTexture(size = 64) {
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const g = c.getContext('2d');
+  g.fillStyle = '#fff';
+  g.beginPath(); g.arc(size / 2, size / 2, size / 2 - 2, 0, Math.PI * 2); g.fill();
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
@@ -134,6 +170,7 @@ export class PowerMap {
     canvasBox.appendChild(renderer.domElement);
     this.renderer = renderer;
     this.dotTex = radialTexture('rgba(255,255,255,1)', 'rgba(255,255,255,0)', 64);
+    this.discTex = discTexture();
 
     const scene = new THREE.Scene();
     this.scene = scene;
@@ -263,7 +300,7 @@ export class PowerMap {
     const grid = new THREE.GridHelper(G, Math.round(G), M.grid, M.grid);
     grid.rotation.x = Math.PI / 2;
     grid.position.set(this.viewCenter.x, this.viewCenter.y, -0.01);
-    Object.assign(grid.material, { transparent: true, opacity: night ? 0.35 : 0.6, depthWrite: false });
+    Object.assign(grid.material, { transparent: true, opacity: night ? 0.12 : 0.35, depthWrite: false });
     this.world.add(grid);
 
     // land: solid slabs; the zone is a lit plate
@@ -274,7 +311,6 @@ export class PowerMap {
     const keyOfPart = part => [...neighbourKeys].find(n => partsOf(n).includes(part)) ?? part;
     const seg = { edge: [], nb: [], zone: [], top: [] };
     const dots = []; const dotCol = [];
-    const cDot = new THREE.Color(M.dot); const cNb = new THREE.Color(M.dotNb); const cZone = new THREE.Color(M.dotZone);
     for (const [key, f] of this.features) {
       const isMember = members.includes(key);
       const isNb = neighbourParts.has(key);
@@ -286,12 +322,12 @@ export class PowerMap {
       this.world.add(mesh);
       this.pickables.push(mesh);
       this.segments(f.geometry, BASE_H + 0.012, isMember ? seg.zone : isNb ? seg.nb : seg.edge);
-      const d = dotsOf(key, f.geometry);
-      const col = isMember ? cZone : isNb ? cNb : cDot;
-      for (let k = 0; k < d.length; k += 2) {
+      const d = lightsOf(key, f.geometry);
+      const boost = isMember ? 1.25 : isNb ? 1 : 0.75;
+      for (let k = 0; k < d.length; k += 3) {
         const [x, y] = this.proj([d[k], d[k + 1]]);
         dots.push(x, y, BASE_H + 0.015);
-        dotCol.push(col.r, col.g, col.b);
+        dotCol.push(Math.min(1, d[k + 2] * boost), boost);
       }
     }
     const lines = (arr, color, opacity) => {
@@ -306,12 +342,34 @@ export class PowerMap {
     lines(seg.zone, M.zoneEdge, 1);
     const dg = new THREE.BufferGeometry();
     dg.setAttribute('position', new THREE.Float32BufferAttribute(dots, 3));
-    dg.setAttribute('color', new THREE.Float32BufferAttribute(dotCol, 3));
+    dg.setAttribute('aLight', new THREE.Float32BufferAttribute(dotCol, 2)); // brightness, area weight
     const fovT = Math.tan((this.camera.fov * Math.PI) / 360);
-    this.world.add(new THREE.Points(dg, new THREE.PointsMaterial({
-      size: (DOT_LAT * 0.5) / fovT, map: this.dotTex, vertexColors: true, transparent: true,
-      opacity: night ? 0.95 : 0.9, depthWrite: false, blending: glow, alphaTest: 0.02,
-    })));
+    this.lights = new THREE.Points(dg, new THREE.ShaderMaterial({
+      uniforms: {
+        uSize: { value: (DOT_LAT * 0.55) / fovT }, uScale: { value: this.renderer.domElement.height / 2 },
+        uHot: { value: new THREE.Color(M.cityHot) }, uDim: { value: new THREE.Color(M.cityDim) }, uNight: { value: night ? 1 : 0 },
+      },
+      vertexShader: `uniform float uSize; uniform float uScale; uniform float uNight; attribute vec2 aLight; varying float vB; varying float vW;
+        void main() {
+          vB = aLight.x; vW = aLight.y;
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          gl_Position = projectionMatrix * mv;
+          gl_PointSize = max(1.5, uSize * (0.35 + 1.1 * vB) * mix(0.7, 1.0, uNight) * uScale / -mv.z);
+        }`,
+      fragmentShader: `uniform vec3 uHot; uniform vec3 uDim; uniform float uNight; varying float vB; varying float vW;
+        void main() {
+          float d = length(gl_PointCoord - 0.5);
+          float core = smoothstep(0.5, 0.12, d);
+          float halo = smoothstep(0.5, 0.0, d) * vB;
+          vec3 c = mix(uDim, uHot, clamp(vB * 1.6, 0.0, 1.0));
+          float a = (core * (0.35 + 0.65 * vB) + halo * 0.5 * uNight) * mix(0.55, 1.0, uNight) * min(vW, 1.0);
+          if (a < 0.02) discard;
+          gl_FragColor = vec4(c, a);
+          #include <colorspace_fragment>
+        }`,
+      transparent: true, depthWrite: false, blending: glow,
+    }));
+    this.world.add(this.lights);
 
     // the zone's production: a grid of blocks, one block = 1 % of the period's peak
     this.layers = this.stackLayers(R, opts);
@@ -558,7 +616,7 @@ export class PowerMap {
     this.viewCenter = center;
     this.controls.target.set(center.x, center.y - span * (this.host.querySelector('.map-hud') && this.canvasBox.clientHeight > 500 ? 0.3 : -0.06), this.stackH * 0.3);
     this.camera.position.set(center.x, center.y - dist * 0.88, dist * 0.7);
-    this.scene.fog = new THREE.Fog(THEME.map.bg, dist * 1.0, dist * 2.3);
+    this.scene.fog = new THREE.Fog(THEME.map.haze ?? THEME.map.bg, dist * 1.0, dist * 2.3); // far land fades into an atmospheric haze
     this.controls.minDistance = dist * 0.3;
     this.controls.maxDistance = dist * 2.5;
     this.controls.update();
@@ -732,6 +790,7 @@ export class PowerMap {
       m.halo.material.opacity = 0.7 * (1 - ph);
     }
     this.viz?.tick(t, dt);
+    if (this.lights) this.lights.material.uniforms.uScale.value = this.renderer.domElement.height / 2;
     if (this.dial && !this.reduceMotion) this.dial.rotation.z += dt * 0.12;
     for (const r of this.pulses ?? []) {
       const ph = (t * 0.28 + r.userData.k / 3) % 1;
@@ -798,6 +857,7 @@ export class PowerMap {
     this.arcs = [];
     this.pulses = [];
     this.dust = null;
+    this.lights = null;
     this.dial = null;
     this.viz = null;
     this.vizGroup = null;
