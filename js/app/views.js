@@ -9,7 +9,7 @@ import { EntsoeClient, relayTransport } from '../core/client.js';
 import { baseOption, INK } from './charts.js';
 import { saveSettings, idbStore } from './sources.js';
 import { fmtNum, esc, download, loadScript } from './format.js';
-import { state, app, displayTz, rangeUtc, resampleFor, message, rebuildLoader, sourceBadge, csvCell } from './main.js';
+import { state, app, displayTz, rangeUtc, resampleFor, message, rebuildLoader, sourceBadge, csvCell, loadExplorer, clearMessages } from './main.js';
 
 const $ = id => document.getElementById(id);
 let cmpCharts = [];
@@ -446,6 +446,15 @@ function initSettings() {
     rebuildLoader();
     renderSnapInfo();
     $('settingsOut').textContent = 'Saved.' + note + (app.settings.remember ? '' : ' Token and passphrase are kept for this browser session only.');
+    // reload with the new access so the charts are ready when the user goes back
+    if (!note.includes('✗')) {
+      clearMessages();
+      loadExplorer(false);
+      const back = document.createElement('button');
+      back.className = 'linkbtn'; back.textContent = ' → Back to the charts';
+      back.onclick = () => document.querySelector('#tabs [data-tab=explorer]')?.click();
+      $('settingsOut').append(back);
+    }
   };
   $('testConn').onclick = async () => {
     const s2 = read();

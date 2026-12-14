@@ -2,7 +2,8 @@ import { AREAS, AREA_BY_KEY } from '../core/areas.js';
 import { DATASETS } from '../core/datasets.js';
 import { resample } from '../core/frame.js';
 import { localToUtc, tzOffset, DAY, fmtLocal } from '../core/time.js';
-import { PANELS, buildPanel, setPinned } from './charts.js';
+import { PANELS, buildPanel, setPinned, isCompact } from './charts.js';
+import { renderHero } from './hero.js';
 import { Snapshot, loadSettings, makeLoader } from './sources.js';
 import { esc, el, download } from './format.js';
 import * as views from './views.js';
@@ -21,7 +22,7 @@ export const state = {
   tz: 'zone',
   tab: 'explorer',
   panels: new Set(PANELS.filter(p => p.on).map(p => p.id)),
-  opts: { group: false, imports: true, sched: false, fcst: true },
+  opts: { group: true, imports: true, sched: false, fcst: true },
 };
 
 export const app = {
@@ -74,9 +75,11 @@ export function resampleFor(frame, ids, zone = state.zone) {
 export function message(kind, html, details) {
   // don't stack identical messages
   for (const m of $('messages').children) if (m.dataset.key === kind + html) return m;
-  const box = el(`<div class="msg ${kind}"><div>${html}${details?.length ? `<details><summary>${details.length} detail(s)</summary>${details.map(d => esc(d)).join('<br>')}</details>` : ''}</div><button class="x" title="Dismiss">✕</button></div>`);
+  const icon = { warn: '⚠️', error: '⛔', info: 'ℹ️' }[kind] ?? '';
+  const box = el(`<div class="msg ${kind}"><span class="msg-icon" aria-hidden="true">${icon}</span><div>${html}${details?.length ? `<details><summary>Technical details (${details.length})</summary>${details.map(d => esc(d)).join('<br>')}</details>` : ''}</div><button class="x" title="Dismiss" aria-label="Dismiss">✕</button></div>`);
   box.dataset.key = kind + html;
   box.querySelector('.x').onclick = () => box.remove();
+  box.querySelectorAll('[data-goto]').forEach(a => { a.onclick = e => { e.preventDefault(); document.querySelector(`#tabs [data-tab=${a.dataset.goto}]`)?.click(); }; });
   $('messages').appendChild(box);
   return box;
 }
@@ -88,10 +91,11 @@ export function sourceBadge() {
   const live = s.relayUrl && s.token && s.mode !== 'snapshot';
   const snap = app.snapshot.summary();
   const parts = [];
-  if (snap) parts.push(`Snapshot ${snap.areas.length} zones${snap.encrypted ? (snap.unlocked ? ' 🔓' : ' 🔒') : ''}`);
-  parts.push(live ? 'Live relay ✓' : 'Live: not set up');
+  if (snap) parts.push(`Daily copy · ${snap.areas.length} zones${snap.encrypted ? (snap.unlocked ? ' 🔓' : ' 🔒') : ''}`);
+  parts.push(live ? 'Live ✓' : 'Live: off');
   b.textContent = parts.join(' · ');
   b.classList.toggle('live', !!live);
+  b.title = `Where data comes from. Daily copy: data GitHub downloads every night${snap?.encrypted ? (snap.unlocked ? ' (private part unlocked)' : ' (private part locked: enter the passphrase in Setup)') : ''}. Live: fetched on demand from ENTSO-E with your token${live ? '' : ' (not set up)'}.`;
 }
 
 export function rebuildLoader() {
@@ -134,18 +138,18 @@ function initSidebar() {
   zone.onchange = () => { state.zone = zone.value; changed(true); };
   $('from').onchange = () => { state.from = $('from').value; changed(true); };
   $('to').onchange = () => { state.to = $('to').value; changed(true); };
-  $('preset').onchange = () => {
-    const v = $('preset').value; $('preset').value = '';
-    const t = iso(today); const y = today.getUTCFullYear(); const m = today.getUTCMonth();
-    const r = {
-      '7d': [addDays(t, -7), addDays(t, -1)], '30d': [addDays(t, -30), addDays(t, -1)],
-      thisMonth: [iso(new Date(Date.UTC(y, m, 1))), t], lastMonth: [iso(new Date(Date.UTC(y, m - 1, 1))), iso(new Date(Date.UTC(y, m, 0)))],
-      ytd: [`${y}-01-01`, addDays(t, -1)], lastYear: [`${y - 1}-01-01`, `${y - 1}-12-31`], '12m': [addDays(t, -365), addDays(t, -1)],
-    }[v];
+  $('preset').querySelectorAll('[data-preset]').forEach(b => { b.onclick = () => {
+    const v = b.dataset.preset;
+    const r = presetRange(v);
     if (!r) return;
     [state.from, state.to] = r;
     if (v === 'lastYear' || v === '12m' || v === 'ytd') { if (state.res === '15min' || state.res === 'hour') state.res = 'day'; }
     changed(true);
+  }; });
+  $('sidebarToggle').onclick = () => {
+    const open = !document.body.classList.contains('sidebar-open');
+    document.body.classList.toggle('sidebar-open', open);
+    $('sidebarToggle').setAttribute('aria-expanded', String(open));
   };
   $('example').onchange = () => {
     const e = EXAMPLES[$('example').value]; $('example').value = '';
@@ -166,7 +170,23 @@ function initSidebar() {
     $(id).querySelectorAll('button').forEach(b => { b.onclick = () => { state[key] = b.dataset.v; changed(false); }; });
   }
   $('tz').onchange = () => { state.tz = $('tz').value; changed(true); };
-  $('loadBtn').onclick = () => loadExplorer(true);
+  $('loadBtn').onclick = () => { document.body.classList.remove('sidebar-open'); $('sidebarToggle').setAttribute('aria-expanded', 'false'); loadExplorer(true); };
+}
+
+function presetRange(v) {
+  const t = iso(today); const y = today.getUTCFullYear(); const m = today.getUTCMonth();
+  return {
+    '7d': [addDays(t, -7), addDays(t, -1)], '30d': [addDays(t, -30), addDays(t, -1)],
+    thisMonth: [iso(new Date(Date.UTC(y, m, 1))), t], lastMonth: [iso(new Date(Date.UTC(y, m - 1, 1))), iso(new Date(Date.UTC(y, m, 0)))],
+    ytd: [`${y}-01-01`, addDays(t, -1)], lastYear: [`${y - 1}-01-01`, `${y - 1}-12-31`], '12m': [addDays(t, -365), addDays(t, -1)],
+  }[v];
+}
+
+const fmtDay = s => new Date(s + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+
+// Small "?" bubbles: make them reachable by keyboard and tap.
+function initHelp(root = document) {
+  root.querySelectorAll('.help:not([tabindex])').forEach(h => { h.tabIndex = 0; h.setAttribute('role', 'note'); h.setAttribute('aria-label', h.dataset.help); });
 }
 
 function syncSidebar() {
@@ -175,6 +195,10 @@ function syncSidebar() {
   $('to').value = state.to;
   $('tz').value = state.tz;
   for (const id of ['res', 'unit']) $(id).querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.v === state[id]));
+  $('preset').querySelectorAll('[data-preset]').forEach(b => { const r = presetRange(b.dataset.preset); b.classList.toggle('active', !!r && r[0] === state.from && r[1] === state.to); });
+  const days = Math.round((Date.parse(state.to) - Date.parse(state.from)) / DAY) + 1;
+  $('periodLen').textContent = `${days} day${days === 1 ? '' : 's'}`;
+  $('sidebarSummary').innerHTML = `<b>${esc(AREA_BY_KEY[state.zone]?.label ?? state.zone)}</b> · ${fmtDay(state.from)} → ${fmtDay(state.to)}`;
   const note = AREA_BY_KEY[state.zone]?.note;
   $('zoneNote').textContent = note || '';
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === state.tab));
@@ -259,7 +283,7 @@ export async function loadExplorer(explicit) {
     const used = ['mem', 'cache', 'snapshot', 'live'].map(k => [k, st[k] - before[k]]).filter(([, n]) => n > 0);
     $('loadInfo').textContent = `${dsIds.length} dataset(s), ${frame.cols.size} series. Chunks from ${used.map(([k, n]) => `${k === 'mem' ? 'memory' : k}: ${n}`).join(', ') || '–'}.`;
     if (frame.errors?.length) message('error', `Some data could not be loaded (${frame.errors.length}).`, frame.errors);
-    if (frame.missing?.length) message('warn', `${frame.missing.length} chunk(s) need your own API token: the public snapshot only holds cross-border flows and imbalance data (ENTSO-E free re-use list). Add your token in <b>Setup</b> to load prices, load and generation.`, frame.missing);
+    if (frame.missing?.length) message('warn', `<b>Some charts are empty because they need an access key.</b> Without one, only the openly published data (cross-border flows and imbalance) can be shown. Add your ENTSO-E token or the snapshot passphrase in <a href="#" data-goto="settings">Setup</a> to see prices, generation and demand.`, frame.missing);
     const warn = frame.warnings.filter(w => !/no matching data/i.test(w));
     const stale = warn.filter(w => /live update failed/.test(w));
     const slow = warn.filter(w => !stale.includes(w) && /timed out|did not answer|busy|No answer from the relay|HTTP 5\d\d/i.test(w));
@@ -297,9 +321,11 @@ function renderExplorer() {
   host.innerHTML = '';
   const frame = app.frame;
   $('explorerEmpty').hidden = !!frame;
+  $('hero').hidden = true;
   if (!frame) return;
   if (frame.area !== state.zone) { $('explorerEmpty').hidden = false; return; }
   const R = resampleFor(frame);
+  renderHero($('hero'), frame, R, displayTz());
   const opts = { ...state.opts };
   const built = [];
   for (const p of PANELS) {
@@ -308,13 +334,16 @@ function renderExplorer() {
     built.push({ p, b });
   }
   const lastIdx = built.map(x => !!x.b).lastIndexOf(true);
+  const empty = built.filter(x => !x.b).map(x => x.p);
+  const compact = isCompact();
   built.forEach(({ p, b }, i) => {
-    const box = el(`<div class="chartbox"><h4>${p.title}<span class="sub">${b ? esc(b.sub) : 'no data for this zone/period'}</span><span class="tools">${b ? '<button data-a="csv" title="Download this panel as CSV">CSV</button><button data-a="png" title="Save as image">PNG</button>' : ''}</span></h4>${b ? '<div class="chart"></div>' : ''}</div>`);
-    host.appendChild(box);
     if (!b) return;
+    const box = el(`<div class="chartbox" style="--panel:${p.color}"><h4><span class="ttl">${p.title}</span><span class="help" data-help="${esc(p.help)}">?</span><span class="sub">${esc(b.sub)}</span><span class="tools"><button data-a="csv" title="Download this panel as CSV">CSV</button><button data-a="png" title="Save as image">PNG</button></span></h4><div class="chart"></div></div>`);
+    host.appendChild(box);
     const chartEl = box.querySelector('.chart');
-    if (p.id === 'gen') chartEl.style.height = '330px';
-    if (i === lastIdx) { chartEl.style.height = p.id === 'gen' ? '370px' : '290px'; b.option = buildPanel(p.id, R, frame, { ...opts, slider: true }).option; }
+    const extra = compact ? 40 : 0;
+    chartEl.style.height = `${(p.id === 'gen' ? 340 : 260) + extra}px`;
+    if (i === lastIdx) { chartEl.style.height = `${(p.id === 'gen' ? 380 : 300) + extra}px`; b.option = buildPanel(p.id, R, frame, { ...opts, slider: true }).option; }
     const chart = echarts.init(chartEl, null, { renderer: 'canvas' });
     chart.group = 'explorer';
     chart.setOption(b.option);
@@ -328,6 +357,15 @@ function renderExplorer() {
       a.click();
     };
   });
+  if (empty.length) {
+    const why = !app.loader.client && frame.missing?.length
+      ? ` These need an access key: add it in <a href="#" data-goto="settings">Setup</a>.`
+      : ' ENTSO-E has published nothing for them in this zone and period.';
+    const n = el(`<div class="nodata"><span class="nodata-icon" aria-hidden="true">∅</span><div><b>No data for:</b> ${empty.map(p => esc(p.title)).join(', ')}.${why}</div></div>`);
+    n.querySelectorAll('[data-goto]').forEach(a => { a.onclick = e => { e.preventDefault(); document.querySelector(`#tabs [data-tab=${a.dataset.goto}]`)?.click(); }; });
+    host.appendChild(n);
+  }
+  initHelp(host);
   echarts.connect('explorer');
   setupPinning(R);
 }
@@ -433,13 +471,20 @@ function initTabs() {
   });
 }
 
-window.addEventListener('resize', () => { app.charts.forEach(c => c.resize()); views.resize(); });
+// Re-render when crossing the narrow-screen breakpoint (legend moves under the charts).
+let wasCompact = isCompact();
+window.addEventListener('resize', () => {
+  const now = isCompact();
+  if (now !== wasCompact) { wasCompact = now; renderCurrent(); return; }
+  app.charts.forEach(c => c.resize()); views.resize();
+});
 
 async function boot() {
   readHash();
   initSidebar();
   initPanels();
   initTabs();
+  initHelp();
   syncSidebar();
   syncPanels();
   await app.snapshot.init();
@@ -450,7 +495,7 @@ async function boot() {
   if (app.loader.client || app.snapshot.manifest) loadExplorer(false);
   else {
     renderCurrent();
-    message('info', 'Welcome! To load data, open <b>Setup</b> and paste your own ENTSO-E API token. Without a token, only the published cross-border flows and imbalance data (CC BY 4.0) are available. If you set up a private snapshot, enter its passphrase there too.');
+    message('info', 'Welcome! To load data, open <a href="#" data-goto="settings">Setup</a> and paste your own ENTSO-E API token. Without a token, only the published cross-border flows and imbalance data (CC BY 4.0) are available. If you set up a private snapshot, enter its passphrase there too.');
   }
 }
 boot();

@@ -10,7 +10,7 @@
 </head>
 <body>
   <header class="topbar">
-    <div class="brand"><span class="logo">⚡</span> ENTSO-E Power Explorer</div>
+    <div class="brand"><span class="logo"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M18 2 6 18h8l-2 12 12-16h-8z" fill="currentColor"/></svg></span><span class="brand-text"><b>Power Explorer</b><small>European electricity, hour by hour</small></span></div>
     <nav class="tabs" id="tabs">
       <button data-tab="explorer" class="active">Explorer</button>
       <button data-tab="compare">Compare zones</button>
@@ -23,10 +23,14 @@
     <div class="source" id="sourceBadge" title="Where data comes from">…</div>
   </header>
 
+  <button class="sidebar-toggle" id="sidebarToggle" aria-expanded="false" aria-controls="sidebar">
+    <span class="st-icon" aria-hidden="true">⚙</span><span id="sidebarSummary">Zone and period</span><span class="st-chev" aria-hidden="true">▾</span>
+  </button>
+
   <div class="layout">
     <aside class="sidebar" id="sidebar">
       <section>
-        <label for="zone">Bidding zone</label>
+        <label for="zone">Bidding zone <span class="help" data-help="An area of the European grid with a single wholesale electricity price. Usually a whole country; Italy, Norway, Sweden and Denmark are split into several zones.">?</span></label>
         <select id="zone"></select>
         <div class="hint" id="zoneNote"></div>
       </section>
@@ -38,18 +42,18 @@
           <input type="date" id="to" aria-label="To date (inclusive)">
         </div>
         <div class="row-buttons">
-          <button class="mini" data-shift="-1" title="Previous period">◀</button>
-          <select id="preset" aria-label="Quick period">
-            <option value="">Quick period…</option>
-            <option value="7d">Last 7 days</option>
-            <option value="30d">Last 30 days</option>
-            <option value="thisMonth">This month</option>
-            <option value="lastMonth">Last month</option>
-            <option value="ytd">Year to date</option>
-            <option value="lastYear">Last full year</option>
-            <option value="12m">Last 12 months</option>
-          </select>
-          <button class="mini" data-shift="1" title="Next period">▶</button>
+          <button class="mini" data-shift="-1" title="Previous period" aria-label="Previous period">◀</button>
+          <span class="period-len" id="periodLen"></span>
+          <button class="mini" data-shift="1" title="Next period" aria-label="Next period">▶</button>
+        </div>
+        <div class="presets" id="preset" role="group" aria-label="Quick period">
+          <button data-preset="7d">7 days</button>
+          <button data-preset="30d">30 days</button>
+          <button data-preset="thisMonth">This month</button>
+          <button data-preset="lastMonth">Last month</button>
+          <button data-preset="ytd">This year</button>
+          <button data-preset="12m">12 months</button>
+          <button data-preset="lastYear">Last year</button>
         </div>
         <select id="example" aria-label="Example episodes">
           <option value="">Example episodes…</option>
@@ -57,11 +61,11 @@
       </section>
 
       <section>
-        <label for="res">Resolution</label>
+        <label for="res">Resolution <span class="help" data-help="How finely time is cut: one point every 15 minutes, every hour, or one per day, week or month.">?</span></label>
         <div class="seg" id="res">
           <button data-v="15min">15 min</button><button data-v="hour">Hour</button><button data-v="day">Day</button><button data-v="week">Week</button><button data-v="month">Month</button>
         </div>
-        <label for="unit">Units</label>
+        <label for="unit">Units <span class="help" data-help="MW and GW measure power (how fast energy flows, like km/h). MWh, GWh and TWh measure energy (how much in total, like km). 1 GW = 1,000 MW; 1 TWh = 1,000 GWh.">?</span></label>
         <div class="seg" id="unit">
           <button data-v="MW">MW</button><button data-v="GW">GW</button><button data-v="MWh">MWh</button><button data-v="GWh">GWh</button><button data-v="TWh">TWh</button>
         </div>
@@ -90,6 +94,7 @@
 
       <!-- EXPLORER -->
       <section class="view active" id="view-explorer">
+        <div class="hero" id="hero" hidden></div>
         <div class="toolbar">
           <div class="chips" id="panelChips"></div>
           <div class="opts">
@@ -100,7 +105,12 @@
           </div>
         </div>
         <div id="charts" class="charts"></div>
-        <div class="empty" id="explorerEmpty">Pick a zone and period, then <b>Load data</b>. Drag on a chart or use the mouse wheel to zoom; all panels share the same time axis.</div>
+        <div class="empty welcome" id="explorerEmpty">
+          <div class="welcome-icon" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M18 2 6 18h8l-2 12 12-16h-8z" fill="currentColor"/></svg></div>
+          <h2>Where does Europe's electricity come from, and what does it cost?</h2>
+          <p>Pick a <b>zone</b> and a <b>period</b> on the left, then press <b>Load data</b>. You'll see what power plants produced, the wholesale price, demand and trade with neighbours, hour by hour.</p>
+          <div class="welcome-tips"><span>🖱️ Hover to read values</span><span>📌 Click to pin an hour</span><span>🔍 Drag to zoom</span></div>
+        </div>
       </section>
 
       <!-- COMPARE -->

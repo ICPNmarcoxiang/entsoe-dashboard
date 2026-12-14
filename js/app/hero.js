@@ -1,0 +1,135 @@
+// Headline tiles above the Explorer charts: the period at a glance, with a sparkline each.
+import { computeStats } from '../core/analysis.js';
+import { PSR, GROUPS } from '../core/psr.js';
+import { tzOffset } from '../core/time.js';
+import { fmtNum, esc } from './format.js';
+
+// Average a series down to at most `max` points so a sparkline stays light.
+function downsample(values, max = 140) {
+  const n = values.length;
+  if (!n) return [];
+  const step = Math.max(1, Math.ceil(n / max));
+  const out = [];
+  for (let i = 0; i < n; i += step) {
+    let s = 0; let k = 0;
+    for (let j = i; j < Math.min(n, i + step); j++) if (!Number.isNaN(values[j])) { s += values[j]; k++; }
+    out.push(k ? s / k : NaN);
+  }
+  return out;
+}
+
+function sparkline(values, color, { zero = false } = {}) {
+  const pts = downsample(values ?? []);
+  const ok = pts.filter(v => !Number.isNaN(v));
+  if (ok.length < 2) return '';
+  let lo = Math.min(...ok); let hi = Math.max(...ok);
+  if (zero) { lo = Math.min(lo, 0); hi = Math.max(hi, 0); }
+  if (hi === lo) { hi += 1; lo -= 1; }
+  const W = 120; const H = 34; const pad = 2;
+  const x = i => (i / (pts.length - 1)) * W;
+  const y = v => pad + (1 - (v - lo) / (hi - lo)) * (H - 2 * pad);
+  const segs = [];
+  let cur = [];
+  pts.forEach((v, i) => {
+    if (Number.isNaN(v)) { if (cur.length) segs.push(cur); cur = []; } else cur.push([x(i), y(v)]);
+  });
+  if (cur.length) segs.push(cur);
+  const line = segs.map(s => 'M' + s.map(([a, b]) => `${a.toFixed(1)},${b.toFixed(1)}`).join('L')).join('');
+  const base = zero ? y(0) : H;
+  const area = segs.filter(s => s.length > 1).map(s => `M${s[0][0].toFixed(1)},${base.toFixed(1)}L${s.map(([a, b]) => `${a.toFixed(1)},${b.toFixed(1)}`).join('L')}L${s[s.length - 1][0].toFixed(1)},${base.toFixed(1)}Z`).join('');
+  const id = 'g' + Math.random().toString(36).slice(2, 8);
+  return `<svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">
+    <defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${color}" stop-opacity=".28"/><stop offset="1" stop-color="${color}" stop-opacity="0"/></linearGradient></defs>
+    <path d="${area}" fill="url(#${id})"/>
+    ${zero ? `<line x1="0" x2="${W}" y1="${base.toFixed(1)}" y2="${base.toFixed(1)}" stroke="#c9ccd2" stroke-width=".8" stroke-dasharray="2 2" vector-effect="non-scaling-stroke"/>` : ''}
+    <path d="${line}" fill="none" stroke="${color}" stroke-width="1.6" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>
+  </svg>`;
+}
+
+function energy(mwh) {
+  const a = Math.abs(mwh);
+  if (a >= 1e6) return `${fmtNum(mwh / 1e6, 2)} TWh`;
+  if (a >= 1e3) return `${fmtNum(mwh / 1e3, a >= 1e5 ? 0 : 1)} GWh`;
+  return `${fmtNum(mwh, 0)} MWh`;
+}
+
+const tile = ({ cls = '', icon, color, label, value, unit = '', sub = '', spark = '', help = '', extra = '' }) => `
+  <div class="tile ${cls}" style="--tile:${color}">
+    <div class="tile-head"><span class="tile-icon" aria-hidden="true">${icon}</span><span class="tile-label">${label}</span>${help ? `<span class="help" data-help="${esc(help)}">?</span>` : ''}</div>
+    <div class="tile-value">${value}${unit ? `<span class="tile-unit">${unit}</span>` : ''}</div>
+    ${extra}
+    <div class="tile-sub">${sub}</div>
+    ${spark}
+  </div>`;
+
+/** Fill `host` with headline tiles for the loaded frame (hidden when nothing to show). */
+export function renderHero(host, frame, R, tz) {
+  let st;
+  try { st = computeStats(frame, tz); } catch { host.hidden = true; return; }
+  const col = id => R.cols[id]?.values;
+  const when = t => new Date(t + tzOffset(tz, t)).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' });
+  const tiles = [];
+
+  const p = st.price;
+  if (p && Number.isFinite(p.base)) {
+    const priceId = R.cols.price ? 'price' : Object.keys(R.cols).find(id => id.startsWith('price:'));
+    const neg = p.negHours > 0 ? ` · <b class="neg">${fmtNum(p.negHours, p.negHours < 10 ? 1 : 0)} h below zero</b>` : '';
+    tiles.push(tile({
+      icon: '€', color: '#b4471d', label: 'Average price', value: fmtNum(p.base, 0), unit: (p.unit || '€/MWh').replace('EUR', '€'),
+      sub: `from ${fmtNum(p.min, 0)} to ${fmtNum(p.max, 0)}${neg}`, spark: sparkline(col(priceId), '#b4471d', { zero: p.min < 0 }),
+      help: 'Average wholesale (day-ahead) price over the period, in euros per megawatt-hour. 100 €/MWh is 10 cents per kWh, before network costs and taxes.',
+    }));
+  }
+
+  if (st.resShare && Number.isFinite(st.resShare.meanMW)) {
+    const share = st.resShare.meanMW;
+    tiles.push(tile({
+      icon: '🌱', color: '#16a085', label: 'Renewables', value: fmtNum(share, 0), unit: '%',
+      sub: `ranged ${fmtNum(st.resShare.minMW, 0)}–${fmtNum(st.resShare.maxMW, 0)} %`,
+      extra: `<div class="meter"><span style="width:${Math.max(0, Math.min(100, share)).toFixed(1)}%"></span></div>`,
+      spark: sparkline(col('share:res'), '#16a085'),
+      help: 'Share of generation from renewable sources (wind, solar, hydro, biomass, geothermal…), averaged over time.',
+    }));
+  }
+
+  const gen = st.gen.filter(g => !g.cons && g.share > 0);
+  if (gen.length) {
+    // group by fuel family for a readable split bar
+    const byGroup = new Map();
+    for (const g of gen) {
+      const grp = PSR[g.psr]?.group ?? 'Other';
+      byGroup.set(grp, (byGroup.get(grp) ?? 0) + g.share);
+    }
+    const groups = [...byGroup.entries()].sort((a, b) => b[1] - a[1]);
+    const [topName, topShare] = groups[0];
+    const second = groups[1];
+    const bar = `<div class="mixbar">${groups.filter(([, s]) => s >= 0.5).map(([g, s]) => `<span style="width:${s.toFixed(2)}%;background:${GROUPS[g]?.color ?? '#aaa'}" title="${esc(g)}: ${fmtNum(s, 1)} %"></span>`).join('')}</div>`;
+    tiles.push(tile({
+      icon: '🏭', color: GROUPS[topName]?.color ?? '#e8892b', label: 'Main source', value: esc(topName), unit: `${fmtNum(topShare, 0)} %`,
+      sub: second ? `then ${esc(second[0])} ${fmtNum(second[1], 0)} %` : '', extra: bar, cls: 'tile-mix',
+      help: 'The type of power plant that produced the most electricity in this period. The bar shows the whole mix.',
+    }));
+  }
+
+  if (st.load) {
+    tiles.push(tile({
+      icon: '🏠', color: '#3d4148', label: 'Peak demand', value: fmtNum(st.load.maxMW / 1000, 1), unit: 'GW',
+      sub: `${when(st.load.tMax)} · total ${energy(st.load.energyMWh)}`, spark: sparkline(col('load'), '#3d4148'),
+      help: 'The highest electricity consumption in the period (average power in that interval), and the total energy consumed.',
+    }));
+  }
+
+  if (st.netImport) {
+    const ni = st.netImport.energyMWh;
+    const ofLoad = st.load?.energyMWh > 0 ? ` · ${fmtNum((100 * Math.abs(ni)) / st.load.energyMWh, 0)} % of demand` : '';
+    tiles.push(tile({
+      icon: '⇄', color: '#257de0', label: ni >= 0 ? 'Net imports' : 'Net exports', value: energy(Math.abs(ni)).split(' ')[0], unit: energy(Math.abs(ni)).split(' ')[1],
+      sub: `${ni >= 0 ? 'more in than out' : 'more out than in'}${ofLoad}`, spark: sparkline(col('netflow:total'), '#257de0', { zero: true }),
+      help: 'Electricity received from neighbouring zones minus electricity sent to them (physical flows). Above the dashed line = importing.',
+    }));
+  }
+
+  host.hidden = !tiles.length;
+  host.innerHTML = tiles.join('');
+  host.querySelectorAll('.help:not([tabindex])').forEach(h => { h.tabIndex = 0; h.setAttribute('role', 'note'); h.setAttribute('aria-label', h.dataset.help); });
+}

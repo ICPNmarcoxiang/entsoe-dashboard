@@ -8,19 +8,34 @@ export const INK = { primary: '#191919', secondary: '#5f6670', grid: '#eef0f3', 
 const COARSE = new Set(['day', 'week', 'month', 'year']);
 
 // ---------- panel catalogue ----------
+// `help` explains each panel in plain words; `color` is its accent in the UI.
 export const PANELS = [
-  { id: 'gen', title: 'Generation mix', datasets: o => ['gen', 'load', ...(o.imports ? [o.sched ? 'sched' : 'flows'] : [])], on: true },
-  { id: 'price', title: 'Day-ahead price', datasets: () => ['price'], on: true },
-  { id: 'load', title: 'Load and residual load', datasets: () => ['load', 'gen'], on: true },
-  { id: 'border', title: 'Cross-border net imports', datasets: o => [o.sched ? 'sched' : 'flows'], on: true },
-  { id: 'vres', title: 'Wind and solar', datasets: o => ['gen', ...(o.fcst ? ['wsf'] : [])], on: true },
-  { id: 'cf', title: 'Capacity factors', datasets: () => ['gen', 'cap'], on: false },
-  { id: 'netpos', title: 'Net position (day-ahead)', datasets: () => ['netpos'], on: false },
-  { id: 'err', title: 'Forecast errors', datasets: () => ['load', 'gen', 'wsf'], on: false },
-  { id: 'hydro', title: 'Hydro reservoir filling', datasets: () => ['hydro'], on: false },
-  { id: 'imb', title: 'Imbalance prices', datasets: () => ['imb'], on: false },
-  { id: 'imbvol', title: 'Imbalance volume', datasets: () => ['imbvol'], on: false },
+  { id: 'gen', title: 'Generation mix', color: '#e8892b', datasets: o => ['gen', 'load', ...(o.imports ? [o.sched ? 'sched' : 'flows'] : [])], on: true,
+    help: 'Which power plants produced the electricity, stacked by type (gas, nuclear, wind, solar…). The black line is total demand: any gap is filled by imports.' },
+  { id: 'price', title: 'Day-ahead price', color: '#b4471d', datasets: () => ['price'], on: true,
+    help: 'The wholesale price set each day for every hour of the next day, in euros per megawatt-hour. Prices can go below zero when there is more sun or wind than the grid needs.' },
+  { id: 'load', title: 'Load and residual load', color: '#191919', datasets: () => ['load', 'gen'], on: true,
+    help: 'Load is how much electricity was consumed. Residual load is what is left after wind and solar: the part that other plants or imports must cover.' },
+  { id: 'border', title: 'Cross-border net imports', color: '#257de0', datasets: o => [o.sched ? 'sched' : 'flows'], on: true,
+    help: 'Electricity flowing in from (above zero) or out to (below zero) each neighbouring zone through the interconnectors.' },
+  { id: 'vres', title: 'Wind and solar', color: '#16a085', datasets: o => ['gen', ...(o.fcst ? ['wsf'] : [])], on: true,
+    help: 'Actual wind and solar production (solid) compared with what was forecast the day before (dashed).' },
+  { id: 'cf', title: 'Capacity factors', color: '#2f7d32', datasets: () => ['gen', 'cap'], on: false,
+    help: 'How hard wind and solar plants worked, as a % of what they could produce at full power. Very low values for days in a row are a "dunkelflaute".' },
+  { id: 'netpos', title: 'Net position (day-ahead)', color: '#6a4ce2', datasets: () => ['netpos'], on: false,
+    help: 'Whether the zone planned to be a net exporter (above zero) or importer (below zero) in the day-ahead market.' },
+  { id: 'err', title: 'Forecast errors', color: '#8a5a00', datasets: () => ['load', 'gen', 'wsf'], on: false,
+    help: 'Actual value minus the day-ahead forecast, for demand, wind and solar. Big errors must be balanced at short notice.' },
+  { id: 'hydro', title: 'Hydro reservoir filling', color: '#1f5fa8', datasets: () => ['hydro'], on: false,
+    help: 'Energy stored as water in hydro reservoirs, reported weekly.' },
+  { id: 'imb', title: 'Imbalance prices', color: '#ec4647', datasets: () => ['imb'], on: false,
+    help: 'The price paid by market players who produced or consumed more or less than they announced. Spikes show stress in real time.' },
+  { id: 'imbvol', title: 'Imbalance volume', color: '#9b59b6', datasets: () => ['imbvol'], on: false,
+    help: 'How much the grid as a whole was out of balance (surplus above zero, deficit below) and had to be corrected by the grid operator.' },
 ];
+
+// Narrow screens: legend under the chart instead of on the right.
+export const isCompact = () => typeof window !== 'undefined' && window.innerWidth < 760;
 
 // ---------- helpers ----------
 function pairs(R, values, { step = true } = {}) {
@@ -96,19 +111,27 @@ function tooltipPosition() {
 }
 
 export function baseOption(R, { unit, slider = false, legend = true, tooltipUnits, right = 214 }) {
+  const compact = isCompact();
+  const legendOpt = !legend ? { show: false } : compact ? {
+    type: 'scroll', orient: 'horizontal', left: 4, right: 4, bottom: 2, itemWidth: 10, itemHeight: 8, itemGap: 10,
+    textStyle: { fontSize: 10.5, color: INK.primary }, pageIconSize: 9, icon: 'roundRect',
+  } : {
+    type: 'scroll', orient: 'vertical', right: 4, top: 6, bottom: 6, itemWidth: 12, itemHeight: 10, itemGap: 7,
+    textStyle: { fontSize: 11, color: INK.primary, width: 168, overflow: 'truncate' }, pageIconSize: 9, icon: 'roundRect', tooltip: { show: true },
+  };
+  const legendRow = compact && legend ? 26 : 0;
   return {
     animation: false,
     useUTC: true,
-    textStyle: { fontFamily: 'Inter, system-ui, sans-serif' },
-    grid: { left: 70, right, top: 18, bottom: slider ? 62 : 24, containLabel: false },
-    legend: legend ? {
-      type: 'scroll', orient: 'vertical', right: 4, top: 6, bottom: 6, itemWidth: 12, itemHeight: 10, itemGap: 6,
-      textStyle: { fontSize: 11, color: INK.primary, width: 168, overflow: 'truncate' }, pageIconSize: 9, icon: 'roundRect', tooltip: { show: true },
-    } : { show: false },
+    textStyle: { fontFamily: 'Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif' },
+    grid: compact
+      ? { left: 50, right: 12, top: 22, bottom: (slider ? 62 : 24) + legendRow, containLabel: false }
+      : { left: 70, right, top: 22, bottom: slider ? 62 : 24, containLabel: false },
+    legend: legendOpt,
     tooltip: {
       trigger: 'axis', confine: true, axisPointer: { type: 'line', lineStyle: { color: '#8a8f98', width: 1 } },
-      backgroundColor: 'rgba(255,255,255,0.97)', borderColor: '#d8dbe0', textStyle: { color: INK.primary, fontSize: 11 },
-      padding: [5, 8], extraCssText: 'box-shadow:0 2px 10px rgba(0,0,0,.08);',
+      backgroundColor: 'rgba(255,255,255,0.98)', borderColor: '#e3e6ec', borderRadius: 10, textStyle: { color: INK.primary, fontSize: 11 },
+      padding: [7, 10], extraCssText: 'box-shadow:0 8px 24px rgba(16,24,40,.12);',
       position: tooltipPosition(),
       formatter: tooltipFormatter(R, tooltipUnits || (() => unit)),
     },
@@ -125,7 +148,7 @@ export function baseOption(R, { unit, slider = false, legend = true, tooltipUnit
     },
     dataZoom: [
       { type: 'inside', filterMode: 'none', zoomOnMouseWheel: 'ctrl', moveOnMouseWheel: false, moveOnMouseMove: false },
-      ...(slider ? [{ type: 'slider', filterMode: 'none', height: 22, bottom: 8, borderColor: INK.axis, textStyle: { color: INK.secondary, fontSize: 10 }, labelFormatter: v => fmtLocal(v, R.res === '15min' ? 'hour' : R.res) }] : []),
+      ...(slider ? [{ type: 'slider', filterMode: 'none', height: 22, bottom: 8 + legendRow, fillerColor: 'rgba(37,125,224,.12)', handleStyle: { color: '#fff', borderColor: '#257de0' }, moveHandleStyle: { color: '#257de0', opacity: 0.25 }, dataBackground: { lineStyle: { color: '#9cc0ea' }, areaStyle: { color: '#d6e6f8' } }, borderColor: INK.axis, textStyle: { color: INK.secondary, fontSize: 10 }, labelFormatter: v => fmtLocal(v, R.res === '15min' ? 'hour' : R.res) }] : []),
     ],
     series: [],
   };
@@ -175,7 +198,7 @@ export function buildPanel(panelId, R, frame, opts) {
         series.push(s);
       }
       if (c('load')) series.push(lineSeries(R, 'Load', v('load'), INK.primary, { z: 5, lineStyle: { width: 1.6 } }));
-      if (opts.fcst && c('load:fcst')) series.push(lineSeries(R, 'Load forecast', v('load:fcst'), INK.primary, { z: 5, lineStyle: { width: 1, type: 'dashed' } }));
+      if (opts.fcst && c('load:fcst')) series.push(lineSeries(R, 'Load forecast', v('load:fcst'), '#6a4ce2', { z: 5, lineStyle: { width: 1.2, type: 'dashed' } }));
       opt.series = series;
       return { option: opt, ids: [...genIds, netId, 'load', 'load:fcst'].filter(c), sub: `${unit} · stacked by production type` };
     }
