@@ -9,7 +9,6 @@ import { fmtNum, esc } from './format.js';
 import { THEME } from './theme.js';
 import { renderHud, readable } from './maphud.js';
 import { flagImg } from './flags.js';
-import { buildZoneViz } from './zoneviz.js';
 
 // Bidding zones made of several shapes in geo/zones.geojson.
 const COMPOSITE = {
@@ -68,6 +67,32 @@ let geoBox = null; // lon/lat bounds of the map data
 const hex = n => '#' + n.toString(16).padStart(6, '0');
 
 let geoPromise = null;
+/** A flat strip along a curve, in the map plane: uv.x runs along it, uv.y across it (0..1). */
+function ribbon(curve, width, n = 160) { return stripAlong(curve.getSpacedPoints(n), width); }
+/** Same strip along a list of points; uv.x is the distance along it (normalised unless raw = true). */
+function stripAlong(pts, width, raw = false) {
+  const pos = []; const uv = []; const idx = [];
+  const n = pts.length - 1;
+  let total = 0; const acc = [0];
+  for (let i = 1; i <= n; i++) { total += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y); acc.push(total); }
+  for (let i = 0; i <= n; i++) {
+    const a = pts[Math.max(0, i - 1)]; const b = pts[Math.min(n, i + 1)];
+    let tx = b.x - a.x; let ty = b.y - a.y; const l = Math.hypot(tx, ty) || 1; tx /= l; ty /= l;
+    const p = pts[i]; const h = width / 2;
+    pos.push(p.x - ty * h, p.y + tx * h, p.z, p.x + ty * h, p.y - tx * h, p.z);
+    const ux = raw ? acc[i] : acc[i] / (total || 1);
+    uv.push(ux, 0, ux, 1);
+    if (i < n) { const k = i * 2; idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  return g;
+}
+const REGION = (() => { try { return new Intl.DisplayNames(['en'], { type: 'region' }); } catch { return null; } })();
+const placeName = key => AREA_BY_KEY[key]?.label ?? (REGION && /^[A-Z]{2}$/.test(key) ? REGION.of(key) : key);
+
 function loadGeo() {
   geoPromise ??= fetch(new URL('../../geo/zones.geojson', import.meta.url)).then(r => {
     if (!r.ok) throw new Error('zones.geojson: HTTP ' + r.status);
@@ -159,8 +184,10 @@ export class PowerMap {
     });
     renderer.domElement.addEventListener('pointermove', e => {
       const key = this.pick(e);
-      renderer.domElement.style.cursor = key && key !== this.area && AREA_BY_KEY[key] ? 'pointer' : 'grab';
+      renderer.domElement.style.cursor = key && key !== this.area && AREA_BY_KEY[key] ? 'pointer' : 'default';
+      if (e.pointerType === 'mouse') this.setHover(key, e);
     });
+    renderer.domElement.addEventListener('pointerleave', () => this.setHover(null));
 
     this.host.querySelector('.map-play').onclick = () => this.togglePlay();
     const mb = this.host.querySelector('.map-mode');
@@ -182,6 +209,75 @@ export class PowerMap {
     this.raycaster.setFromCamera(p, this.camera);
     const hit = this.raycaster.intersectObjects(this.pickables, false)[0];
     return hit?.object.userData.key ?? null;
+  }
+
+  // ---------- hover: the country under the mouse lights up, a spark runs along its border ----------
+  setHover(key, e) {
+    const tip = this.tip ??= Object.assign(document.createElement('div'), { className: 'map-tip' });
+    if (!tip.isConnected) this.labels.appendChild(tip);
+    if (key && e) {
+      const r = this.canvasBox.getBoundingClientRect();
+      const x = e.clientX - r.left; const y = e.clientY - r.top;
+      const flip = x > r.width - 180;
+      tip.style.transform = `translate(${(flip ? x - 14 : x + 14).toFixed(0)}px, ${(y + 16).toFixed(0)}px) translateX(${flip ? '-100%' : '0'})`;
+    }
+    if (key === this.hoverKey) return;
+    this.hoverKey = key;
+    if (this.hover) { this.hover.group.traverse(o => { if (o.geometry && !o.userData.shared) o.geometry.dispose(); o.material?.dispose?.(); }); this.hover.group.removeFromParent(); this.hover = null; }
+    tip.classList.toggle('on', !!key);
+    this.dirty = true;
+    if (!key) return;
+    const selectable = key !== this.area && AREA_BY_KEY[key];
+    tip.innerHTML = `<b>${flagImg(key)}${esc(placeName(key))}</b><span>${key === this.area ? 'the zone shown' : selectable ? 'click to open' : 'no data in this view'}</span>`;
+    const M = THEME.map; const night = M.bloom > 0;
+    const accent = new THREE.Color(night ? 0x7fe0ff : M.zoneEdge);
+    const group = new THREE.Group();
+    // fill: the country's own slab, tinted, fading in
+    const fillMat = new THREE.MeshBasicMaterial({ color: accent, transparent: true, opacity: 0, depthWrite: false, blending: night ? THREE.AdditiveBlending : THREE.NormalBlending, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    const meshes = (this.pickables ?? []).filter(o => o.userData.key === key && !o.userData.viz);
+    for (const m of meshes) { const f = new THREE.Mesh(m.geometry, fillMat); f.position.z = 0.004; f.renderOrder = 20; f.userData.shared = true; group.add(f); }
+    this.hoverMeshes = meshes.length;
+    // border: a band of light along it, with a spark running round
+    const lineMat = new THREE.ShaderMaterial({
+      uniforms: { uColor: { value: accent }, uT: { value: 0 }, uFade: { value: 0 }, uLen: { value: this.u * 10 }, uNight: { value: night ? 1 : 0 } },
+      vertexShader: `varying vec2 vUv;
+        void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      fragmentShader: `uniform vec3 uColor; uniform float uT; uniform float uFade; uniform float uLen; uniform float uNight; varying vec2 vUv;
+        void main() {
+          float k = abs(vUv.y - 0.5) * 2.0;
+          float core = exp(-k * k * 18.0); float halo = exp(-k * k * 3.0) * 0.35;
+          float ph = fract(vUv.x / uLen - uT * 0.4);
+          float spark = pow(ph, 14.0);
+          vec3 c = mix(uColor, vec3(1.0), spark * 0.85 + core * 0.25 * uNight);
+          gl_FragColor = vec4(c, (core * (0.75 + 0.25 * spark) + halo * (1.0 + 2.0 * spark)) * uFade);
+          #include <colorspace_fragment>
+        }`,
+      transparent: true, depthWrite: false, blending: night ? THREE.AdditiveBlending : THREE.NormalBlending,
+    });
+    const V = THREE.Vector3;
+    for (const m of meshes) {
+      const feat = this.features.get(m.userData.part); if (!feat) continue;
+      for (const poly of polygonsOf(feat.geometry)) {
+        const ring = poly[0];
+        if (ring.length < 4) continue;
+        const pts = ring.map(p => { const q = this.proj(p); return new V(q[0], q[1], BASE_H + 0.02); });
+        const band = new THREE.Mesh(stripAlong(pts, this.u * (night ? 0.42 : 0.22), true), lineMat);
+        band.renderOrder = 21;
+        group.add(band);
+      }
+    }
+    this.world.add(group);
+    this.hover = { group, fillMat, lineMat, t0: performance.now(), night };
+  }
+
+  tickHover(t) {
+    const H = this.hover; if (!H) return;
+    const e = Math.min(1, (performance.now() - H.t0) / 260);
+    const ease = 1 - (1 - e) ** 3;
+    H.fillMat.opacity = ease * ((H.night ? 0.2 : 0.22) + (this.reduceMotion ? 0 : 0.05 * Math.sin(t * 3)));
+    H.lineMat.uniforms.uFade.value = ease;
+    H.lineMat.uniforms.uT.value = this.reduceMotion ? 0 : t;
+    if (e < 1) this.dirty = true;
   }
 
   resize() {
@@ -288,6 +384,7 @@ export class PowerMap {
       const mesh = new THREE.Mesh(new THREE.ExtrudeGeometry(shapes, { depth: BASE_H, bevelEnabled: false, curveSegments: 1 }), isMember ? plateMat : isNb ? nbMat : landMat);
       mesh.receiveShadow = true;
       mesh.userData.key = isMember ? this.area : keyOfPart(key);
+      mesh.userData.part = key;
       this.world.add(mesh);
       this.pickables.push(mesh);
       this.segments(f.geometry, BASE_H + 0.012, isMember ? seg.zone : isNb ? seg.nb : seg.edge);
@@ -309,39 +406,43 @@ export class PowerMap {
       lite: this.lite, reduceMotion: this.reduceMotion,
       scale: () => this.renderer.domElement.height / 2,
     };
-    this.buildViz();
-    if (!this.layers.length) {
-      const m = new THREE.Mesh(new THREE.CylinderGeometry(u * 0.5, u * 0.5, 1, 24).rotateX(Math.PI / 2).translate(0, 0, 0.5), new THREE.MeshStandardMaterial({ color: M.plate, emissive: M.plate, emissiveIntensity: 0.4, transparent: true, opacity: 0.6 }));
-      m.position.set(zc[0], zc[1], BASE_H); m.scale.z = 1;
-      this.world.add(m);
+    // the zone: its lit plate, and a hub of light where the flow lines meet (production by source is in the panel below)
+    const hub = new THREE.Group();
+    hub.position.set(zc[0], zc[1], BASE_H + 0.33);
+    const hubColor = new THREE.Color(night ? 0xd8f6ff : M.zoneEdge);
+    const thin = new THREE.RingGeometry(0.965, 1, 128);
+    const mk = (geo, opacity) => new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: hubColor, transparent: true, opacity, blending: glow, depthWrite: false, side: THREE.DoubleSide }));
+    const hubCore = mk(new THREE.CircleGeometry(1, 40), 1); hubCore.scale.setScalar(u * 0.16);
+    const hubRing = mk(thin, night ? 0.8 : 0.9); hubRing.scale.setScalar(u * 0.85);
+    const hubHalo = mk(thin, 0.6);
+    hub.add(hubRing, hubHalo, hubCore);
+    if (night) {
+      const star = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.dotTex, color: 0xbfefff, transparent: true, opacity: 1, blending: glow, depthWrite: false }));
+      star.scale.setScalar(u * 3.2);
+      hub.add(star);
+      hub.userData.star = star;
     }
-    // radar pulse around the zone
-    const ringGeom = new THREE.RingGeometry(0.94, 1, 96);
-    this.pulses = [0, 1, 2].map(k => {
-      const r = new THREE.Mesh(ringGeom, new THREE.MeshBasicMaterial({ color: M.zoneEdge, transparent: true, opacity: 0, blending: glow, depthWrite: false, side: THREE.DoubleSide }));
-      r.position.set(zc[0], zc[1], BASE_H + 0.02);
-      r.userData.k = k;
-      this.world.add(r);
-      return r;
-    });
+    Object.assign(hub.userData, { halo: hubHalo });
+    this.world.add(hub);
+    this.hub = hub;
+    this.viz = null; this.pulses = [];
 
     // fly lines to the neighbours: a hairline trajectory with a dot of light travelling in the flow direction
     const white = new THREE.Color(0xffffff);
     const ballGeom = new THREE.SphereGeometry(1, 12, 10);
     const discGeom = new THREE.CircleGeometry(1, 40);
-    const cubeGeom = new THREE.BoxGeometry(1, 1, 1);
-    const postGeom = new THREE.CylinderGeometry(1, 1, 1, 8).rotateX(Math.PI / 2).translate(0, 0, 0.5);
+    const thinRing = new THREE.RingGeometry(0.955, 1, 96);
     this.arcs = layout.borderIds.map(id => {
       const nb = id.slice(layout.pre.length);
       const p = this.centroid(nb);
       if (!p) return null;
       const a = this.proj(p);
       const dist0 = Math.hypot(a[0] - zc[0], a[1] - zc[1]) || 1;
-      const back = Math.min(dist0 * 0.3, u * 5); // land beside the bars, on the neighbour's side
+      const back = Math.min(dist0 * 0.3, u * 0.9); // stop at the hub's ring
       const e = [zc[0] + ((a[0] - zc[0]) / dist0) * back, zc[1] + ((a[1] - zc[1]) / dist0) * back];
       const dist = dist0 - back;
       // 2D: the arc bends sideways in the map plane (always to the same side of its direction)
-      const bend = dist * 0.22;
+      const bend = dist * 0.3;
       const nx = -(e[1] - a[1]) / (dist || 1); const ny = (e[0] - a[0]) / (dist || 1);
       const zz = BASE_H + 0.3; // above the land and the block grid
       const curve = new THREE.QuadraticBezierCurve3(
@@ -351,8 +452,10 @@ export class PowerMap {
       );
       const hexColor = layout.color[id] ?? OTHER_COLOR;
       const color = new THREE.Color(hexColor);
-      // the trajectory: a hairline arc; a bright dot travels along it with a short fading trail on the line
-      const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 160, u * (night ? 0.034 : 0.028), 6, false), new THREE.ShaderMaterial({
+      // the trajectory (as in a night-globe view): a hairline of light with a soft glow around it, brighter near
+      // its ends; a comet travels along it in the flow direction
+      const W = night ? u * 0.62 : u * 0.12;
+      const tube = new THREE.Mesh(ribbon(curve, W), new THREE.ShaderMaterial({
         uniforms: {
           uColor: { value: color }, uAlpha: { value: 0.8 }, uHead: { value: 0 }, uDir: { value: 1 }, uTrail: { value: 0.2 }, uNight: { value: night ? 1 : 0 },
         },
@@ -361,12 +464,17 @@ export class PowerMap {
         fragmentShader: `uniform vec3 uColor; uniform float uAlpha; uniform float uHead; uniform float uDir; uniform float uTrail; uniform float uNight;
           varying vec2 vUv;
           void main() {
-            float ends = smoothstep(0.0, 0.05, vUv.x) * smoothstep(1.0, 0.95, vUv.x);
-            float d = (uHead - vUv.x) * uDir;                         // distance behind the dot
-            float trail = (d >= 0.0 && d < uTrail) ? pow(1.0 - d / uTrail, 2.0) : 0.0;
-            vec3 base = mix(uColor, vec3(1.0), 0.35 * uNight);
-            vec3 c = base * mix(0.85, 1.0, uNight) + mix(uColor, vec3(1.0), mix(0.1, 0.55, uNight)) * trail * mix(0.4, 1.0, uNight);
-            float a = (mix(0.5, 0.6, uNight) + trail * mix(0.5, 0.4, uNight)) * ends * uAlpha;
+            float x = vUv.x;
+            float k = abs(vUv.y - 0.5) * 2.0;                          // 0 on the line, 1 at the strip edge
+            float core = exp(-k * k * mix(3.0, 75.0, uNight));
+            float halo = exp(-k * k * 4.5) * 0.3 * uNight;
+            float ends = smoothstep(0.0, 0.035, x) * smoothstep(1.0, 0.965, x);
+            float d = (uHead - x) * uDir;                              // distance behind the comet
+            float trail = (d >= 0.0 && d < uTrail) ? pow(1.0 - d / uTrail, 2.4) : 0.0;
+            float lift = 0.55 + 0.45 * pow(abs(x - 0.5) * 2.0, 3.0);  // the line brightens towards its nodes
+            vec3 tint = mix(uColor, mix(uColor, vec3(0.62, 0.9, 1.0), 0.6), uNight); // icy at night, chart colour by day
+            vec3 c = tint * (core * lift + halo) + mix(tint, vec3(1.0), 0.7) * trail * (core + halo * 1.6) * mix(0.35, 1.0, uNight);
+            float a = (core * (mix(0.75, 0.62, uNight) * lift + trail * 0.7) + halo * (0.7 + trail)) * ends * uAlpha;
             gl_FragColor = vec4(c, a);
             #include <colorspace_fragment>
           }`,
@@ -377,24 +485,28 @@ export class PowerMap {
       const dot = new THREE.Group();
       dot.add(new THREE.Mesh(ballGeom, new THREE.MeshBasicMaterial({ color: night ? color.clone().lerp(white, 0.6) : color, transparent: true, opacity: 1, blending: glow, depthWrite: false })));
       if (night) {
-        const glowSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.dotTex, color: color.clone().lerp(white, 0.25), transparent: true, opacity: 0.9, blending: glow, depthWrite: false }));
-        glowSprite.scale.setScalar(9);
+        const glowSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.dotTex, color: color.clone().lerp(new THREE.Color(0x9fe6ff), 0.6), transparent: true, opacity: 1, blending: glow, depthWrite: false }));
+        glowSprite.scale.setScalar(11);
         dot.add(glowSprite);
       }
       this.world.add(dot);
-      // marker on the neighbour: a disc and a pulsing halo
+      // node on the neighbour: a bright point of light inside a thin ring, and a ring that ripples out
       const marker = new THREE.Group();
-      marker.position.set(a[0], a[1], BASE_H + 0.03);
-      const bright = night ? color.clone().lerp(white, 0.35) : color;
-      const post = new THREE.Mesh(postGeom, new THREE.MeshBasicMaterial({ color: bright, transparent: true, opacity: 0.55, blending: glow, depthWrite: false }));
-      const disc = new THREE.Mesh(cubeGeom, new THREE.MeshBasicMaterial({ color: bright, transparent: true, opacity: 0.95, blending: glow }));
-      const pad = new THREE.Mesh(discGeom, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.35, blending: glow, depthWrite: false }));
-      const halo = new THREE.Mesh(ringGeom, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.6, blending: glow, depthWrite: false, side: THREE.DoubleSide }));
-      post.scale.set(u * 0.07, u * 0.07, u * 0.1); post.visible = false; // seen from above a post is just a dot
-      disc.position.z = u * 0.1;
-      pad.scale.setScalar(u * 0.7); halo.scale.setScalar(u * 1.4);
-      marker.add(pad, post, disc, halo);
-      marker.userData = { disc, halo, phase: Math.random() };
+      marker.position.set(a[0], a[1], BASE_H + 0.32);
+      const ice = new THREE.Color(0xbfefff);
+      const bright = night ? color.clone().lerp(ice, 0.75) : color;
+      const disc = new THREE.Mesh(discGeom, new THREE.MeshBasicMaterial({ color: night ? white : color, transparent: true, opacity: 1, blending: glow, depthWrite: false }));
+      const ring = new THREE.Mesh(thinRing, new THREE.MeshBasicMaterial({ color: bright, transparent: true, opacity: night ? 0.75 : 0.9, blending: glow, depthWrite: false, side: THREE.DoubleSide }));
+      const halo = new THREE.Mesh(thinRing, new THREE.MeshBasicMaterial({ color: bright, transparent: true, opacity: 0.6, blending: glow, depthWrite: false, side: THREE.DoubleSide }));
+      ring.scale.setScalar(u * 0.62);
+      marker.add(ring, halo, disc);
+      if (night) {
+        const star = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.dotTex, color: bright, transparent: true, opacity: 0.95, blending: glow, depthWrite: false }));
+        star.scale.setScalar(u * 1.5);
+        marker.add(star);
+        marker.userData.star = star;
+      }
+      Object.assign(marker.userData, { disc, halo, ring, phase: Math.random() });
       this.world.add(marker);
       const values = R.cols[id].values;
       return { id, nb, curve, tube, dot, u: Math.random(), marker, values, color: hexColor, end: a };
@@ -405,42 +517,6 @@ export class PowerMap {
     this.buildLabels(neighbourKeys);
     this.lastIndex = this.defaultIndex();
     this.setIndex(this.lastIndex, true);
-  }
-
-  // build the zone visual; called by update()
-  buildViz() {
-    const c = this.vizCtx;
-    if (!c) return;
-    this.viz?.dispose();
-    if (this.vizGroup) { this.vizGroup.traverse(o => { o.geometry?.dispose(); o.material?.dispose?.(); }); this.vizGroup.removeFromParent(); }
-    this.pickables = (this.pickables ?? []).filter(o => !o.userData.viz);
-    this.vizGroup = new THREE.Group();
-    this.world.add(this.vizGroup);
-    if (!c.layers.length) { this.viz = null; this.dial = null; return; }
-    const { M, night, glow, zc } = c;
-    this.viz = buildZoneViz(THREE, c);
-    this.world.add(this.viz.group);
-    for (const o of this.viz.pickables) { o.userData.viz = true; this.pickables.push(o); }
-    const R0 = this.viz.baseR;
-    const circle = (rad, n = 96) => {
-      const pts = [];
-      for (let k = 0; k < n; k++) { const a = (k / n) * Math.PI * 2; pts.push(Math.cos(a) * rad, Math.sin(a) * rad, 0); }
-      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3)); return g;
-    };
-      // base: a slowly turning dial with ticks
-      const ticks = [];
-      for (let k = 0; k < 120; k++) {
-        const a = (k / 120) * Math.PI * 2; const long = k % 10 === 0;
-        const r0 = R0 * 1.08; const r1 = R0 * (long ? 1.24 : 1.15);
-        ticks.push(Math.cos(a) * r0, Math.sin(a) * r0, 0, Math.cos(a) * r1, Math.sin(a) * r1, 0);
-      }
-      const tg = new THREE.BufferGeometry(); tg.setAttribute('position', new THREE.Float32BufferAttribute(ticks, 3));
-      this.dial = new THREE.Group();
-      this.dial.add(new THREE.LineSegments(tg, new THREE.LineBasicMaterial({ color: M.zoneEdge, transparent: true, opacity: night ? 0.7 : 0.55, blending: glow, depthWrite: false })));
-      this.dial.add(new THREE.LineLoop(circle(R0 * 1.3, 128), new THREE.LineBasicMaterial({ color: M.zoneEdge, transparent: true, opacity: night ? 0.45 : 0.4, blending: glow, depthWrite: false })));
-      this.dial.add(new THREE.Mesh(new THREE.CircleGeometry(R0 * 1.05, 64), new THREE.MeshBasicMaterial({ color: M.zoneEdge, transparent: true, opacity: night ? 0.1 : 0.08, blending: glow, depthWrite: false })));
-      this.dial.position.set(zc[0], zc[1], BASE_H + 0.014);
-      this.vizGroup.add(this.dial);
   }
 
   stackLayers(R, opts) {
@@ -555,7 +631,12 @@ export class PowerMap {
     };
     const zc = this.proj(this.centroid(this.area));
     const name = k => `${flagImg(k)}${esc(k.replace('_', '-'))}`;
-    this.zoneLabel = add(`<b class="zn">${flagImg(this.area)}${esc(AREA_BY_KEY[this.area]?.label ?? this.area)}</b><span class="price"></span><span class="sub"></span>`, 'zone', [zc[0], zc[1], 0]);
+    // the zone's card sits in the top-left corner, so the hub and its lines stay clear
+    const zel = document.createElement('div');
+    zel.className = 'map-label zone fixed';
+    zel.innerHTML = `<b class="zn">${flagImg(this.area)}${esc(AREA_BY_KEY[this.area]?.label ?? this.area)}</b><span class="price"></span><span class="sub"></span>`;
+    this.labels.appendChild(zel);
+    this.zoneLabel = { el: zel, pos: new THREE.Vector3(zc[0], zc[1], 0) };
     // busy zones (e.g. DE-LU has ~12 borders): full cards for the 6 biggest flows, compact chips for the rest
     const mean = A => { let s = 0; let n = 0; for (const v of A.values) if (!Number.isNaN(v)) { s += Math.abs(v); n++; } return n ? s / n : 0; };
     const ranked = [...this.arcs].sort((a, b) => mean(b) - mean(a));
@@ -633,7 +714,6 @@ export class PowerMap {
     const lv = this.layers.map(L => (P ? agg(L.vals, genUnit) : L.vals[i]) || 0);
     this.viz?.set(i, P ? { vals: lv, full: isEnergy(genUnit) } : null);
     // zone label just north of the block grid (seen from above it would otherwise cover it)
-    if (this.vizCtx) this.zoneLabel.pos.set(this.vizCtx.zc[0], this.vizCtx.zc[1] + (this.viz?.labelDY ?? this.u * 2), BASE_H);
 
     // arcs
     const flowVals = this.arcs.map(A => at(A.values, R.cols[A.id]?.unit));
@@ -650,7 +730,7 @@ export class PowerMap {
       A.dotSize = this.u * (0.07 + 0.07 * Math.sqrt(a));
       A.dot.visible = A.live;
       A.marker.visible = !Number.isNaN(v);
-      A.marker.userData.disc.scale.setScalar(this.u * (0.35 + 0.45 * Math.sqrt(a)));
+      A.marker.userData.disc.scale.setScalar(this.u * (0.09 + 0.09 * Math.sqrt(a)));
       const unit = R.cols[A.id]?.unit ?? '';
       A.label.v.innerHTML = Number.isNaN(v) ? '–' : (v >= 0 ? '→ <em>net import </em>' : '← <em>net export </em>') + esc(txt(Math.abs(v), unit));
       A.label.el.classList.toggle('exp', v < 0);
@@ -687,7 +767,7 @@ export class PowerMap {
     const items = this.layers.filter((L, k) => lv[k] > 0).slice().reverse();
     const caption = !this.viz ? '' : !P ? this.viz.caption
       : isEnergy(genUnit) ? 'Period mix · 1 block = 1 % of production' : "Period average · 1 block = 1 % of the peak";
-    this.host.querySelector('.map-legend').innerHTML = items.length
+    this.host.querySelector('.map-legend').innerHTML = this.viz && items.length
       ? (caption ? `<span class="cap">${esc(caption)}</span>` : '') + items.map(L => `<span><i style="background:${L.color}"></i>${esc(L.name)}</span>`).join('')
       : '';
   }
@@ -735,14 +815,21 @@ export class PowerMap {
         A.dot.scale.setScalar(A.dotSize * Math.max(fade, 0.001));
         A.tube.material.uniforms.uHead.value = A.u;
       }
-      A.tube.material.uniforms.uTrail.value = A.live ? 0.26 : 0;
+      A.tube.material.uniforms.uTrail.value = A.live ? 0.34 : 0;
       const m = A.marker.userData;
       const ph = (t * 0.6 + m.phase) % 1;
-      m.halo.scale.setScalar(this.u * (0.8 + 1.8 * ph));
-      m.halo.material.opacity = 0.7 * (1 - ph);
+      m.halo.scale.setScalar(this.u * (0.62 + 1.6 * ph));
+      m.halo.material.opacity = 0.65 * (1 - ph) ** 1.5;
+      if (m.star) m.star.material.opacity = 0.75 + 0.25 * Math.sin(t * 2.2 + m.phase * 6.28);
     }
     this.viz?.tick(t, dt);
-    if (this.dial && !this.reduceMotion) this.dial.rotation.z += dt * 0.12;
+    if (this.hub) {
+      const ph = (t * 0.35) % 1; const h = this.hub.userData;
+      h.halo.scale.setScalar(this.u * (0.85 + 2.4 * ph));
+      h.halo.material.opacity = 0.55 * (1 - ph) ** 1.6;
+      if (h.star) h.star.material.opacity = 0.85 + 0.15 * Math.sin(t * 1.7);
+    }
+    this.tickHover(t);
     for (const r of this.pulses ?? []) {
       const ph = (t * 0.28 + r.userData.k / 3) % 1;
       r.scale.setScalar(this.u * (2 + 9 * ph));
@@ -768,6 +855,10 @@ export class PowerMap {
       const sr = this.canvasBox.getBoundingClientRect();
       for (const c of hud.children) { const r = c.getBoundingClientRect(); placed.push({ x: r.left - sr.left, y: r.top - sr.top, w: r.width, h: r.height }); }
     }
+    // the zone card and the hub are obstacles as well
+    const zr = this.zoneLabel?.el; const sr0 = this.canvasBox.getBoundingClientRect();
+    if (zr?.isConnected) { const r = zr.getBoundingClientRect(); placed.push({ x: r.left - sr0.left, y: r.top - sr0.top, w: r.width, h: r.height }); }
+    if (this.hub) { v.copy(this.hub.position).project(this.camera); const hx = ((v.x + 1) / 2) * w; const hy = ((1 - v.y) / 2) * h; placed.push({ x: hx - 22, y: hy - 22, w: 44, h: 44 }); }
     const hits = r => placed.some(q => r.x < q.x + q.w + 4 && r.x + r.w + 4 > q.x && r.y < q.y + q.h + 3 && r.y + r.h + 3 > q.y);
     for (const L of this.labelItems ?? []) {
       v.copy(L.pos).project(this.camera);
@@ -797,13 +888,13 @@ export class PowerMap {
   }
 
   disposeWorld() {
+    if (this.hover) { this.hover.group.removeFromParent(); this.hover.group.traverse(o => { if (o.geometry && !o.userData.shared) o.geometry.dispose(); o.material?.dispose?.(); }); this.hover = null; this.hoverKey = null; this.tip?.classList.remove('on'); }
     this.world?.traverse(o => { o.geometry?.dispose(); if (o.material && o.material !== this._keep) o.material.dispose?.(); });
     this.world?.clear();
     this.arcs = [];
     this.pulses = [];
-    this.dial = null;
+    this.hub = null;
     this.viz = null;
-    this.vizGroup = null;
     this.layers = [];
   }
 }

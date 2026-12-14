@@ -443,11 +443,18 @@ img.flag { width: 16px; height: 12px; border-radius: 2px; object-fit: cover; fle
   padding: 7px 12px; font-size: 12px; box-shadow: 0 10px 28px rgba(61, 99, 255, .45);
 }
 .map-label.zone .price { font-weight: 600; font-size: 15px; }
+.map-label.zone.fixed { left: 14px; top: 14px; transform: none !important; align-items: flex-start; z-index: 3; }
 .map-label.zone span { color: rgba(255, 255, 255, .8); }
 .map-label.nb { border-left: 3px solid var(--c, #9a9a9a); align-items: flex-start; box-shadow: 0 8px 24px rgba(0, 0, 0, .28), -4px 0 14px -6px var(--c, transparent); }
 .map-label.nb span { color: var(--pos); font-variant-numeric: tabular-nums; }
 .map-label.nb.exp span { color: var(--neg); }
 .map-label.nb em { font-style: normal; }
+.map-tip { position: absolute; left: 0; top: 0; z-index: 5; pointer-events: none; display: flex; flex-direction: column; gap: 1px; padding: 6px 10px; border-radius: 9px;
+  font-size: 12px; line-height: 1.35; color: var(--label-text); background: var(--label-bg); border: 1px solid var(--label-border); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .3); opacity: 0; transition: opacity .15s ease; white-space: nowrap; }
+.map-tip.on { opacity: 1; }
+.map-tip b { font-weight: 600; display: inline-flex; align-items: center; gap: 6px; }
+.map-tip span { font-size: 10.5px; color: var(--text-muted); }
 .map-label.muted { opacity: .7; padding: 2px 7px; font-size: 10.5px; border-left-width: 1px; }
 .map-legend {
   position: absolute; left: 14px; top: 14px; z-index: 3; display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--label-text);
