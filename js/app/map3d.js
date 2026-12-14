@@ -176,7 +176,7 @@ export class PowerMap {
       if (this.reduceMotion) { this.applyCam(this.camTo); this.camTo = null; }
       this.setUserView(true);
     }, { passive: false });
-    cv.addEventListener('dblclick', () => { if (this.view) { this.setUserView(false); this.frameView(); } });
+    cv.addEventListener('dblclick', () => this.recentre());
     cv.addEventListener('pointermove', e => {
       if (drag && e.buttons & 1) {
         const dx = e.clientX - drag.x; const dy = e.clientY - drag.y;
@@ -429,6 +429,14 @@ export class PowerMap {
     if (this.userView) this.applyCam({ x: this.camera.position.x, y: this.camera.position.y, h: this.camera.top }); // keep the user's view
     else if (this.view) this.frameView();
   }
+  /** Glide back to the zone's own framing (button or double-click). */
+  recentre() {
+    if (!this.view) return;
+    this.camTo = null;
+    this.flyFrom = { x: this.camera.position.x, y: this.camera.position.y, h: this.camera.top };
+    this.setUserView(false);
+    this.frameView();
+  }
   /** The user panned or zoomed: keep their view (until the zone changes) and offer a button back to the zone. */
   setUserView(on) {
     this.userView = on;
@@ -436,10 +444,10 @@ export class PowerMap {
     let b = this.host.querySelector('.map-reset');
     if (!b && on) {
       b = Object.assign(document.createElement('button'), { type: 'button', className: 'map-reset', title: 'Back to the zone (or double-click the map)', innerHTML: '⌖ Re-centre' });
-      b.onclick = () => { this.setUserView(false); this.frameView(); };
+      b.onclick = () => this.recentre();
       this.canvasBox.after(b);
     }
-    if (b) b.hidden = !on;
+    if (b) requestAnimationFrame(() => b.classList.toggle('on', on)); // fades in and out
   }
 
   // fit the orthographic frustum to the zone and its neighbours, leaving room for the glass panels at the bottom
