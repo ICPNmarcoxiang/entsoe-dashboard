@@ -749,19 +749,6 @@ img.flag { width: 16px; height: 12px; border-radius: 2px; object-fit: cover; fle
   body.app-explorer .hud-share .sh-bar { height: 24px; }
   body.app-explorer .hud-share .sh-note { display: none; }
   body.app-explorer .map-choro { top: auto; bottom: 12px; right: auto; left: 12px; }
-  /* charts drawer */
-  body.app-explorer .charts-dock { flex: none; display: flex; flex-direction: column; min-height: 0; max-height: 44px; overflow: hidden;
-    background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-1); transition: max-height .3s ease; }
-  body.app-explorer.charts-open .charts-dock { max-height: 48vh; flex-basis: 48vh; }
-  body.app-explorer .dock-toggle { display: flex; align-items: center; gap: 12px; flex: none; height: 44px; padding: 0 16px; border: 0; background: none; color: var(--text-primary); font: inherit; cursor: pointer; text-align: left; }
-  body.app-explorer .dock-toggle:hover { background: var(--surface-2); }
-  body.app-explorer .dt-ttl { font-size: 14px; font-weight: 600; }
-  body.app-explorer .dt-sum { flex: 1; min-width: 0; font-size: 12px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  body.app-explorer .dt-hint { font-size: 11.5px; color: var(--text-secondary); }
-  body.app-explorer .dt-chev { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--border); font-size: 10px; color: var(--text-secondary); transition: transform .25s; }
-  body.app-explorer.charts-open .dt-chev { transform: rotate(180deg); }
-  body.app-explorer .charts-dock > .charts-head, body.app-explorer .charts-dock > .charts { padding: 0 12px; }
-  body.app-explorer .charts-dock { overflow-y: hidden; }
   body.app-explorer .charts-head { margin: 0 0 10px; }
   body.app-explorer .charts-head .ch-title h3 { display: none; }
   body.app-explorer .charts-head .toolbar { box-shadow: none; background: var(--surface-2); position: sticky; top: 0; z-index: 2; }
@@ -787,28 +774,6 @@ img.flag { width: 16px; height: 12px; border-radius: 2px; object-fit: cover; fle
 .hc-stats b { font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .hc-stats .pos b { color: var(--pos); } .hc-stats .neg b { color: var(--neg); }
 @media (min-width: 901px) {
-  /* charts open: the map gets less height, so its overlays slim down */
-  body.app-explorer.charts-open .charts-dock { max-height: 60vh; flex-basis: 60vh; overflow: hidden; }
-  body.app-explorer .charts-dock > .charts { display: grid; grid-template-columns: repeat(var(--cols, 2), minmax(0, 1fr)); grid-template-rows: repeat(var(--rows, 1), minmax(0, 1fr));
-    gap: 10px; height: calc(60vh - 44px - var(--dock-head, 100px)); padding-bottom: 12px; }
-  body.app-explorer .charts-dock .chartbox { display: flex; flex-direction: column; min-height: 0; min-width: 0; padding: 8px 10px 4px; margin: 0; }
-  body.app-explorer .charts-dock .chartbox h4 { font-size: 13px; margin: 0 0 2px 2px; flex-wrap: nowrap; white-space: nowrap; overflow: hidden; }
-  body.app-explorer .charts-dock .chartbox h4 .sub, body.app-explorer .charts-dock .chartbox h4 .when { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-  body.app-explorer .charts-dock .chartbox h4 .when { display: none; }
-  body.app-explorer .charts-dock .chart { flex: 1; min-height: 0; height: auto !important; }
-  body.app-explorer .charts-dock .charts-head { margin: 0; }
-  body.app-explorer .charts-dock .ch-title { display: none; }
-  body.app-explorer .charts-dock .toolbar { margin-bottom: 0; padding: 8px 10px; gap: 6px 12px; }
-  body.app-explorer .charts-dock .toolbar .chip, body.app-explorer .charts-dock .toolbar .chips button { padding: 4px 10px; font-size: 12px; }
-  body.app-explorer .charts-dock .toolbar .opts { font-size: 12px; }
-  body.app-explorer.charts-open .map-choro { right: calc(clamp(300px, 24vw, 380px) + 24px) !important; }
-  body.app-explorer.charts-open .map-hud { display: none; }
-  body.app-explorer.charts-open .map-side { overflow: hidden; }
-  body.app-explorer.charts-open .map-choro { top: 12px; bottom: auto; left: auto; right: 12px; }
-  body.app-explorer.charts-open .map-choro .mc-note { display: none; }
-  body.app-explorer.charts-open .map-label.zone .sub,
-  body.app-explorer.charts-open .map-label.zone .zleg,
-  body.app-explorer.charts-open .map-label.zone .ztag { display: none; }
   body.app-explorer .tile .spark { display: none; }
 }
 
@@ -900,21 +865,46 @@ input[type="date"]::-webkit-calendar-picker-indicator { cursor: pointer; opacity
 :root[data-theme="light"] { --label-bg: rgba(255, 255, 255, .95); }
 .map-stage .map-label { box-shadow: 0 6px 16px rgba(0, 0, 0, .28); contain: layout paint; }
 
-/* ---- wide screens: every chart sits in the right column, under the key figures ---- */
+/* ---- wide screens: the charts open in their own window over the map, one under the other ---- */
+.cd-win { display: contents; }
+.charts-launch { display: none; }
 @media (min-width: 901px) {
-  body.app-explorer.charts-side .charts-dock { display: none !important; }
-  body.app-explorer .map-side .charts-head { flex: none; margin: 0; }
-  body.app-explorer .map-side .charts-head .ch-title { display: none; }
-  body.app-explorer .map-side .charts-head .toolbar { margin: 0; padding: 8px 10px; gap: 6px 10px; flex-wrap: wrap; border-radius: var(--radius-md); border: 1px solid var(--border); background: var(--surface-1); box-shadow: var(--shadow-1); position: static; }
-  body.app-explorer .map-side .charts-head .toolbar .chip, body.app-explorer .map-side .charts-head .toolbar .chips button { padding: 4px 10px; font-size: 12px; }
-  body.app-explorer .map-side .charts-head .toolbar .opts { font-size: 12px; }
-  body.app-explorer .map-side .charts { display: flex; flex-direction: column; gap: 10px; flex: none; }
-  body.app-explorer .map-side .chartbox { margin: 0; padding: 10px 10px 4px; border-radius: var(--radius-md); }
-  body.app-explorer .map-side .chartbox h4 { font-size: 13px; margin: 0 0 2px 2px; flex-wrap: nowrap; white-space: nowrap; overflow: hidden; }
-  body.app-explorer .map-side .chartbox h4 .sub { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-  body.app-explorer .map-side .chartbox h4 .when { display: none; }
-  body.app-explorer .map-side .nodata { margin: 0; font-size: 12px; }
+  body.app-explorer .charts-launch { display: inline-flex; align-items: center; gap: 8px; position: absolute; z-index: 4; top: 16px; left: 50%; transform: translateX(-50%);
+    padding: 8px 14px 8px 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface-1); color: var(--text-primary); font: inherit; font-size: 13px; font-weight: 600;
+    box-shadow: var(--shadow-1); cursor: pointer; transition: border-color .15s, background .15s, transform .15s; }
+  body.app-explorer .charts-launch:hover { border-color: var(--accent); background: var(--accent-soft); transform: translateX(-50%) translateY(-1px); }
+  body.app-explorer .charts-launch svg { width: 17px; height: 17px; fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  body.app-explorer .charts-launch b { min-width: 20px; padding: 1px 6px; border-radius: 999px; background: var(--accent); color: #fff; font-size: 11px; text-align: center; }
+  body.app-explorer .charts-launch b:empty { display: none; }
+  body.app-explorer .map-reset { top: 62px; }
+
+  /* the window: a dimmed backdrop under the top bar, the panel centred on it */
+  body.app-explorer .charts-dock { position: fixed; inset: var(--topbar) 0 0 0; z-index: 90; display: flex; justify-content: center; padding: 16px 24px 20px;
+    background: rgba(2, 6, 18, .55); opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .22s ease, visibility 0s .22s; }
+  :root[data-theme="light"] body.app-explorer .charts-dock { background: rgba(20, 24, 40, .28); }
+  body.app-explorer.charts-open .charts-dock { opacity: 1; visibility: visible; pointer-events: auto; transition: opacity .22s ease; }
+  body.app-explorer .cd-win { display: flex; flex-direction: column; width: min(1280px, 100%); min-height: 0; border-radius: var(--radius); background: var(--bg); border: 1px solid var(--border);
+    box-shadow: 0 30px 80px rgba(0, 0, 0, .5); overflow: hidden; transform: translateY(18px) scale(.985); transition: transform .28s cubic-bezier(.2, .8, .2, 1); }
+  body.app-explorer.charts-open .cd-win { transform: none; }
+  body.app-explorer .dock-toggle { display: flex; align-items: center; gap: 12px; flex: none; height: 52px; padding: 0 12px 0 20px; border: 0; border-bottom: 1px solid var(--border);
+    background: var(--surface-1); color: var(--text-primary); font: inherit; cursor: pointer; text-align: left; }
+  body.app-explorer .dt-ttl { font-size: 16px; font-weight: 650; }
+  body.app-explorer .dt-sum { flex: 1; min-width: 0; font-size: 12.5px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  body.app-explorer .dt-hint { padding: 6px 12px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--surface-2); font-size: 12.5px; color: var(--text-secondary); text-transform: capitalize; }
+  body.app-explorer .dt-hint::after { content: "  ✕"; }
+  body.app-explorer .dock-toggle:hover .dt-hint { border-color: var(--accent); color: var(--text-primary); }
+  body.app-explorer .dt-chev { display: none; }
+  body.app-explorer .charts-dock .charts-head { flex: none; margin: 0; padding: 10px 16px; border-bottom: 1px solid var(--border); background: var(--surface-1); }
+  body.app-explorer .charts-dock .ch-title { display: none; }
+  body.app-explorer .charts-dock .toolbar { margin: 0; padding: 0; gap: 8px 14px; background: none; box-shadow: none; border: 0; position: static; }
+  body.app-explorer .charts-dock .toolbar .chip, body.app-explorer .charts-dock .toolbar .chips button { padding: 5px 11px; font-size: 12.5px; }
+  body.app-explorer .charts-dock .toolbar .opts { font-size: 12.5px; }
+  /* the charts: one under the other, full width, the window scrolls */
+  body.app-explorer .charts-dock .charts { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 12px; padding: 16px; }
+  body.app-explorer .charts-dock .chartbox { flex: none; margin: 0; }
+  body.app-explorer .charts-dock .nodata { flex: none; margin: 0; }
 }
+@media (min-width: 901px) and (prefers-reduced-motion: reduce) { body.app-explorer .cd-win { transition: none; transform: none; } }
 
 /* ---- a new period or option: the old figures dim while loading, the new ones rise in ---- */
 .charts, .hero, .map-hud, .map-strip { transition: opacity .2s ease; }

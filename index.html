@@ -105,10 +105,10 @@
       <section class="view active" id="view-explorer">
         <div class="hero" id="hero" hidden></div>
         <div class="mapbox" id="mapBox" hidden>
-          <div class="map-stage"><div class="map-canvas"></div><div class="map-labels"></div><div class="map-legend"></div><div class="map-choro" hidden><div class="mc-tabs" role="group" aria-label="Colour the map by"><button data-m="price">Price</button><button data-m="renew">Renewables</button><button data-m="net">Net imports</button></div><div class="mc-title"></div><div class="mc-scale"><span class="mc-lo"></span><i class="mc-bar"></i><span class="mc-hi"></span></div><div class="mc-note"></div></div><div class="map-side"><div class="map-hud"></div></div><a class="map-attrib" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">Borders © OpenStreetMap contributors</a></div>
+          <div class="map-stage"><div class="map-canvas"></div><div class="map-labels"></div><div class="map-legend"></div><div class="map-choro" hidden><div class="mc-tabs" role="group" aria-label="Colour the map by"><button data-m="price">Price</button><button data-m="renew">Renewables</button><button data-m="net">Net imports</button></div><div class="mc-title"></div><div class="mc-scale"><span class="mc-lo"></span><i class="mc-bar"></i><span class="mc-hi"></span></div><div class="mc-note"></div></div><button type="button" class="charts-launch" id="chartsLaunch" aria-controls="chartsDock" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5M4 19h16M8 15l4-5 3 3 5-6"/></svg><span>Charts</span><b id="launchN"></b></button><div class="map-side"><div class="map-hud"></div></div><a class="map-attrib" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">Borders © OpenStreetMap contributors</a></div>
           <div class="strip-card"><div class="map-strip"></div></div>
         </div>
-        <section class="charts-dock" id="chartsDock">
+        <section class="charts-dock" id="chartsDock" aria-label="Charts"><div class="cd-win">
         <button class="dock-toggle" id="dockToggle" aria-expanded="false" aria-controls="chartsDock"><span class="dt-ttl">Charts</span><span class="dt-sum" id="dockSum"></span><span class="dt-hint" id="dockHint">open</span><span class="dt-chev" aria-hidden="true">▲</span></button>
         <div class="charts-head" id="chartsHead" hidden>
           <div class="ch-title"><h3>Charts</h3><span class="hint" id="pinNote"></span></div>
@@ -123,7 +123,7 @@
           </div>
         </div>
         <div id="charts" class="charts"></div>
-        </section>
+        </div></section>
         <div class="empty welcome" id="explorerEmpty">
           <img class="welcome-logo" src="img/logo.svg" alt="" width="64" height="64">
           <h2>Where does Europe's electricity come from, and what does it cost?</h2>

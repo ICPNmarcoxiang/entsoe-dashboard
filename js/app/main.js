@@ -195,41 +195,30 @@ function initSidebar() {
     const hero = $('hero'); const side = document.querySelector('#mapBox .map-side');
     const strip = document.querySelector('#mapBox .strip-card'); const stage = document.querySelector('#mapBox .map-stage');
     if (!hero || !side) return;
-    const head = $('chartsHead'); const charts = $('charts'); const dock = $('chartsDock');
-    const was = document.body.classList.contains('charts-side');
     if (wide.matches) {
-      // key figures, the price over the period (the hour scrubber), the charts, then the summary cards
+      // key figures, then the price over the period (the hour scrubber), then the summary cards
       if (hero.parentElement !== side) side.prepend(hero);
       if (strip && strip.parentElement !== side) hero.after(strip);
-      if (head.parentElement !== side) { (strip ?? hero).after(head); head.after(charts); }
-      document.body.classList.remove('charts-open');
     } else {
       if (hero.parentElement === side) $('mapBox').before(hero);
       if (strip && strip.parentElement === side) stage.after(strip);
-      if (head.parentElement === side) { dock.append(head, charts); }
     }
-    document.body.classList.toggle('charts-side', wide.matches);
-    if (was !== wide.matches && app.frame) renderCurrent(); // legends go under the charts in the column
-    else app.charts?.forEach(c => c.resize());
+    app.charts?.forEach(c => c.resize());
   };
   placeHero();
   wide.addEventListener('change', placeHero);
-  // the charts sit in a drawer under the map: open and close it (remembered)
-  // the chart grid fills what the drawer leaves under its header
-  const fitDock = () => $('chartsDock').style.setProperty('--dock-head', `${$('chartsHead').offsetHeight + 8}px`);
-  window.addEventListener('resize', fitDock);
+  // wide screens: the charts open in their own window over the map, one under the other
+  // (narrow screens: they simply follow the map)
   const setDock = on => {
     document.body.classList.toggle('charts-open', on);
-    fitDock();
-    $('dockToggle').setAttribute('aria-expanded', String(on));
+    for (const id of ['dockToggle', 'chartsLaunch']) $(id).setAttribute('aria-expanded', String(on));
     $('dockHint').textContent = on ? 'close' : 'open';
-    localStorage.setItem('entsoe-charts-open', on ? '1' : '');
+    if (on) requestAnimationFrame(() => app.charts.forEach(c => c.resize()));
   };
-  setDock(localStorage.getItem('entsoe-charts-open') === '1');
-  $('dockToggle').onclick = () => {
-    setDock(!document.body.classList.contains('charts-open'));
-    setTimeout(() => window.dispatchEvent(new Event('resize')), 320);
-  };
+  $('chartsLaunch').onclick = () => setDock(true);
+  $('dockToggle').onclick = () => setDock(!document.body.classList.contains('charts-open'));
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.body.classList.contains('charts-open') && !rangePickerOpen()) setDock(false); });
+  $('chartsDock').addEventListener('pointerdown', e => { if (e.target === $('chartsDock')) setDock(false); }); // a click on the dimmed backdrop
   $('sidebarToggle').onclick = () => {
     const open = !document.body.classList.contains('sidebar-open');
     document.body.classList.toggle('sidebar-open', open);
@@ -482,15 +471,14 @@ function renderExplorer() {
   const lastIdx = built.map(x => !!x.b).lastIndexOf(true);
   const empty = built.filter(x => !x.b).map(x => x.p);
   const compact = isCompact();
-  const side = document.body.classList.contains('charts-side');
   built.forEach(({ p, b }, i) => {
     if (!b) return;
     const box = el(`<div class="chartbox" style="--panel:${p.color}"><h4><span class="ttl">${p.title}</span><span class="help" data-help="${esc(p.help)}">?</span><span class="sub">${esc(b.sub)}</span><span class="when">${esc(periodTxt)}</span><span class="tools"><button data-a="csv" title="Download this panel as CSV">CSV</button><button data-a="png" title="Save as image">PNG</button></span></h4><div class="chart"></div></div>`);
     host.appendChild(box);
     const chartEl = box.querySelector('.chart');
     const extra = compact ? 40 : 0;
-    chartEl.style.height = side ? `${p.id === 'gen' ? 300 : 250}px` : `${(p.id === 'gen' ? 340 : 260) + extra}px`;
-    if (i === lastIdx && !side) { chartEl.style.height = `${(p.id === 'gen' ? 380 : 300) + extra}px`; b.option = buildPanel(p.id, R, frame, { ...opts, slider: true }).option; }
+    chartEl.style.height = `${(p.id === 'gen' ? 340 : 260) + extra}px`;
+    if (i === lastIdx) { chartEl.style.height = `${(p.id === 'gen' ? 380 : 300) + extra}px`; b.option = buildPanel(p.id, R, frame, { ...opts, slider: true }).option; }
     const chart = echarts.init(chartEl, null, { renderer: 'canvas' });
     chart.group = 'explorer';
     chart.setOption(b.option);
@@ -504,11 +492,7 @@ function renderExplorer() {
       a.click();
     };
   });
-  // the drawer shows every chart at once, side by side
-  const n = host.childElementCount;
-  host.style.setProperty('--cols', n <= 3 ? Math.max(1, n) : n === 4 ? 2 : 3);
-  requestAnimationFrame(() => $('chartsDock').style.setProperty('--dock-head', `${$('chartsHead').offsetHeight + 8}px`));
-  host.style.setProperty('--rows', Math.max(1, Math.ceil(n / (n <= 3 ? Math.max(1, n) : n === 4 ? 2 : 3))));
+  $('launchN').textContent = host.childElementCount || '';
   renderMap(frame, R, opts);
   loadChoro(frame, R);
   if (empty.length) {

@@ -1018,7 +1018,7 @@ export class PowerMap {
       const add = el => { const r = el.getBoundingClientRect(); if (r.width) this.obst.push({ x: r.left - sr.left, y: r.top - sr.top, w: r.width, h: r.height }); };
       const hud = this.host.querySelector('.map-side') ?? this.host.querySelector('.map-hud');
       if (hud && getComputedStyle(hud).position === 'absolute') hud.querySelectorAll('.tile, .hero-period, .hud-card, .strip-card').forEach(add);
-      this.host.querySelectorAll('.map-choro:not([hidden]), .map-head').forEach(add);
+      this.host.querySelectorAll('.map-choro:not([hidden]), .charts-launch').forEach(add);
       if (this.zoneLabel?.el?.isConnected) add(this.zoneLabel.el);
     }
     const placed = this.obst.slice();
