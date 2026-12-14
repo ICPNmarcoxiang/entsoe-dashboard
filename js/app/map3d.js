@@ -246,7 +246,8 @@ export class PowerMap {
 
     this.buildLabels(neighbourKeys);
     this.frameCamera(members, neighbourParts);
-    this.setIndex(this.defaultIndex(), true);
+    this.lastIndex = this.defaultIndex();
+    this.setIndex(this.lastIndex, true);
   }
 
   stackLayers(R, opts) {
@@ -439,10 +440,11 @@ export class PowerMap {
     this.playing = true;
     this.host.classList.add('playing');
     this.host.querySelector('.map-play').setAttribute('aria-label', 'Pause');
-    if (this.i >= this.R.t.length - 1) this.setIndex(0);
+    const end = this.lastIndex ?? this.R.t.length - 1;
+    if (this.i >= end) { this.setIndex(0); this.onTimeChange?.(this.R.t[0]); }
     const stepMs = Math.max(30, Math.min(120, 12000 / this.R.t.length));
     this.timer = setInterval(() => {
-      if (this.i >= this.R.t.length - 1) { this.stop(); return; }
+      if (this.i >= end) { this.stop(); return; }
       this.setIndex(this.i + 1);
       this.onTimeChange?.(this.R.t[this.i]);
     }, stepMs);
