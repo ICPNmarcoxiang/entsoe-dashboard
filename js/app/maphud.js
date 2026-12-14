@@ -3,8 +3,6 @@
 import { fmtNum, esc } from './format.js';
 import { flagImg } from './flags.js';
 
-const RENEWABLE = new Set(['Bio', 'Other RES', 'Hydro', 'Wind', 'Solar']);
-const FOSSIL = new Set(['Coal', 'Gas', 'Oil', 'Other fossil']);
 
 /** A value in a readable unit: MWh → GWh → TWh (and MW → GW) past 10 000. Returns [number text, unit]. */
 export function readable(v, unit) {
@@ -49,35 +47,9 @@ export function renderHud(host, d) {
   if (!host) return;
   const gen = d.layers.filter(L => L.name !== 'Net imports');
   const total = gen.reduce((s, L) => s + (L.v > 0 ? L.v : 0), 0);
-  const ren = gen.filter(L => RENEWABLE.has(L.name)).reduce((s, L) => s + L.v, 0);
-  const fos = gen.filter(L => FOSSIL.has(L.name)).reduce((s, L) => s + L.v, 0);
-  const pct = x => (total > 0 ? Math.round((x / total) * 100) : 0);
-  const shown = gen.filter(L => L.v > 0).sort((a, b) => b.v - a.v).slice(0, 5);
-  const vmax = Math.max(1e-9, ...shown.map(L => L.v));
 
   const when = d.when ? `<span class="when">${esc(d.when)}</span>` : '';
   const panels = [];
-  // the production mix is already on the zone card at the top left: no second copy here
-  if (gen.length && d.showMix) {
-    const oth = Math.max(0, total - ren - fos);
-    const rows = gen.filter(L => L.v > 0).sort((x, y) => y.v - x.v).slice(0, 6);
-    panels.push(`<section class="hud-card hud-mix">
-      <h5>Production by source${when}</h5>
-      <div class="hc-big"><b>${qty(total, d.unit)}</b><span>${d.period ? 'produced in the period' : 'produced in this hour'}</span></div>
-      <div class="hc-split" title="Renewable ${pct(ren)}% · fossil ${pct(fos)}% · other ${pct(oth)}%">
-        <i class="ren" style="width:${pct(ren)}%"></i><i class="fos" style="width:${pct(fos)}%"></i><i class="oth" style="width:${pct(oth)}%"></i>
-      </div>
-      <div class="hc-split-leg"><span class="ren"><i></i>Renewable <b>${pct(ren)}%</b></span><span class="fos"><i></i>Fossil <b>${pct(fos)}%</b></span>${pct(oth) ? `<span class="oth"><i></i>Other <b>${pct(oth)}%</b></span>` : ''}</div>
-      <div class="hc-rows">${rows.map(L => `
-        <div class="hc-row" style="--c:${L.color}">
-          <span class="nm"><i></i>${esc(L.name)}</span>
-          <span class="tr"><i style="width:${Math.max(1.5, (L.v / vmax) * 100).toFixed(1)}%"></i></span>
-          <span class="pc">${pct(L.v)}%</span><span class="v">${qty(L.v, d.unit)}</span>
-        </div>`).join('')}
-      </div>
-    </section>`);
-  }
-
   if (total > 0 || d.load > 0) {
     const ratio = d.load > 0 && total > 0 ? total / d.load : null;
     const m = Math.max(total || 0, d.load || 0) || 1;

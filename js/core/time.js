@@ -78,15 +78,6 @@ export function localToUtc(tz, localMs) {
 }
 
 // ---- calendar buckets on local wall-clock milliseconds ----
-export const RESOLUTIONS = {
-  '15min': { label: '15 min', approxHours: 0.25 },
-  hour: { label: 'Hourly', approxHours: 1 },
-  day: { label: 'Daily', approxHours: 24 },
-  week: { label: 'Weekly', approxHours: 168 },
-  month: { label: 'Monthly', approxHours: 730 },
-  year: { label: 'Yearly', approxHours: 8760 },
-};
-
 export function bucketStart(localMs, res) {
   switch (res) {
     case '15min': return Math.floor(localMs / STEP) * STEP;

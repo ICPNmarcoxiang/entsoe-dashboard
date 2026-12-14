@@ -10,14 +10,14 @@ old zone covers goes to the nearest zone, cell by cell. That keeps every border,
 
   pip install shapely
   python3 scripts/build_world_osm.py OSM_map.geo.json OLD_zones.geojson OUT_raw.geojson
-  npx mapshaper OUT_raw.geojson -simplify 5% keep-shapes -filter-islands min-area=6km2 \
-      -o topo.json format=topojson no-quantization
+  npx mapshaper OUT_raw.geojson snap snap-interval=0.002 -clean gap-fill-area=20km2 -simplify 5% keep-shapes \
+      -filter-islands min-area=6km2 -o topo.json format=topojson no-quantization
   python3 scripts/smooth_topo.py topo.json geo/zones.geojson   # rounded curves, shared borders stay shared
 """
 import json
 import sys
 
-from shapely.geometry import MultiPolygon, Polygon, box, mapping, shape
+from shapely.geometry import MultiPolygon, box, mapping, shape
 from shapely.ops import unary_union
 from shapely.strtree import STRtree
 from shapely.validation import make_valid
@@ -67,7 +67,7 @@ def polys(g):
     if g.is_empty:
         return []
     if g.geom_type == 'Polygon':
-        return [Polygon(g.exterior)]
+        return [g]
     return [p for q in getattr(g, 'geoms', []) for p in polys(q)]
 
 
@@ -134,5 +134,20 @@ for f in osm:
     else:
         out.append({'type': 'Feature', 'properties': {'key': key}, 'geometry': mapping(MultiPolygon(polys(g)))})
 
+# OSM countries can include their territories and enclaves (US: Puerto Rico, ZA: Lesotho, IT: San Marino...):
+# cut every small shape out of the bigger one that contains it, so no two shapes overlap
+from shapely.strtree import STRtree as _T
+G = [shape(f['geometry']) for f in out]
+tree = _T(G)
+for i, g in enumerate(G):
+    if g.is_empty or g.area > 6:
+        continue
+    pt = g.representative_point()
+    for j in tree.query(pt):
+        if j != i and G[j].area > g.area and G[j].contains(pt):
+            G[j] = G[j].difference(g)
+for f, g in zip(out, G):
+    f['geometry'] = mapping(MultiPolygon(polys(g)))
+out = [f for f in out if f['geometry']['coordinates']]
 json.dump({'type': 'FeatureCollection', 'features': out}, open(OUT, 'w'))
 print(len(out), 'features', file=sys.stderr)

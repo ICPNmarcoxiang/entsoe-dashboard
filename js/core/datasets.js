@@ -274,7 +274,6 @@ export const DATASETS = {
   },
 };
 
-export const DATASET_IDS = Object.keys(DATASETS);
 
 export function chunksFor(dsId, start, end) {
   return DATASETS[dsId].chunking === 'year' ? yearChunks(start, end) : monthChunks(start, end);

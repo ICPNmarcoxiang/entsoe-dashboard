@@ -1,14 +1,9 @@
-import { tzOffset, fmtLocal } from '../core/time.js';
 
 export function fmtNum(v, digits) {
   if (v === null || v === undefined || Number.isNaN(v) || !Number.isFinite(v)) return '–';
   const a = Math.abs(v);
   const d = digits ?? (a >= 1000 ? 0 : a >= 100 ? 1 : a >= 10 ? 1 : 2);
   return v.toLocaleString('en-GB', { minimumFractionDigits: d, maximumFractionDigits: d });
-}
-
-export function fmtUtcAsLocal(utcMs, tz, res = 'hour') {
-  return fmtLocal(utcMs + tzOffset(tz, utcMs), res);
 }
 
 export function esc(s) {

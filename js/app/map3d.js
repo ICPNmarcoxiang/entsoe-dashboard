@@ -1,6 +1,6 @@
-// 3D map above the Explorer charts (three.js). It shows the selected period's totals, or (hour view) the same hour as the charts:
-// the zone is a column stacked by fuel (colours of the Generation mix panel), and arcs to the
-// neighbours carry the cross-border flows (colours of the Cross-border panel).
+// The Explorer map, drawn on the GPU with three.js (flat, seen from above): countries coloured by an indicator,
+// the zone's cross-border flows as glowing arcs, labels that keep clear of each other, wheel zoom and drag pan.
+// It shows the selected period's totals, or (hour view) the same hour as the charts. Shapes and colours: mapgeo.js.
 import { PSR, GROUPS, OTHER_COLOR } from '../core/psr.js';
 import { AREA_BY_KEY } from '../core/areas.js';
 import { fmtLocal, fmtRange } from '../core/time.js';
@@ -9,18 +9,8 @@ import { fmtNum, esc } from './format.js';
 import { THEME } from './theme.js';
 import { renderHud, readable, morph } from './maphud.js';
 import { flagImg } from './flags.js';
+import { partsOf, outerRuns, CHORO, rampColor, choroValue, placeName, loadGeo, ringArea, ringCentroid, polygonsOf } from './mapgeo.js';
 
-// Bidding zones made of several shapes in geo/zones.geojson.
-const COMPOSITE = {
-  DE_LU: ['DE', 'LU'],
-  IT: ['IT_NORD', 'IT_CNOR', 'IT_CSUD', 'IT_SUD', 'IT_CALA', 'IT_SICI', 'IT_SARD'],
-  DK: ['DK_1', 'DK_2'],
-  NO: ['NO_1', 'NO_2', 'NO_3', 'NO_4', 'NO_5'],
-  SE: ['SE_1', 'SE_2', 'SE_3', 'SE_4'],
-  IE_SEM: ['IE', 'NIE'],
-  DE_AT_LU: ['DE', 'AT', 'LU'],
-};
-const partsOf = key => COMPOSITE[key] ?? [key];
 
 const BASE_H = 0.05; // land is a thin flat plate
 
@@ -58,36 +48,6 @@ function fadeAtEdges(mat) {
 let geoBox = null; // lon/lat bounds of the map data
 const hex = n => '#' + n.toString(16).padStart(6, '0');
 
-let geoPromise = null;
-/**
- * The outer border of a group of shapes, as runs of points: edges shared by two shapes of the group (the line
- * between two zones of one country, say) are left out. Shared borders have the very same points in both shapes.
- * @param target the geometry whose rings to walk; group: every geometry of the group (target included)
- */
-function outerRuns(target, group) {
-  const pk = p => `${p[0].toFixed(3)},${p[1].toFixed(3)}`;
-  const ek = (a, b) => { const x = pk(a); const y = pk(b); return x < y ? x + '|' + y : y + '|' + x; };
-  const count = new Map();
-  if (group.length > 1) for (const g of group) for (const poly of polygonsOf(g)) { const r = poly[0]; for (let i = 1; i < r.length; i++) { const k = ek(r[i - 1], r[i]); count.set(k, (count.get(k) || 0) + 1); } }
-  const runs = [];
-  for (const poly of polygonsOf(target)) {
-    const r = poly[0]; if (r.length < 4) continue;
-    if (group.length < 2) { runs.push(r); continue; }
-    const own = []; let cur = [];
-    for (let i = 1; i < r.length; i++) {
-      if ((count.get(ek(r[i - 1], r[i])) || 0) > 1) { if (cur.length > 1) own.push(cur); cur = []; continue; }
-      if (!cur.length) cur.push(r[i - 1]);
-      cur.push(r[i]);
-    }
-    // the ring is closed: a run that reaches its end goes on into the run that starts it
-    if (cur.length > 1) {
-      if (own.length && own[0][0] === r[0]) own[0] = cur.concat(own[0].slice(1));
-      else own.push(cur);
-    }
-    runs.push(...own);
-  }
-  return runs;
-}
 
 /** A flat strip along a curve, in the map plane: uv.x runs along it, uv.y across it (0..1). */
 function ribbon(curve, width, n = 160) { return stripAlong(curve.getSpacedPoints(n), width); }
@@ -112,43 +72,14 @@ function stripAlong(pts, width, raw = false) {
   g.setIndex(idx);
   return g;
 }
-// ---- choropleth: countries coloured by an indicator ----
-const CHORO = {
-  price: { label: 'Average price', hourLabel: 'Price', stops: ['#00e5ff', '#3d7bff', '#b14dff', '#ff2bd6', '#ffb020'] },
-  renew: { label: 'Renewable share', hourLabel: 'Renewable share', stops: ['#ff5c39', '#ffd23f', '#3dffa8', '#00f0ff'], fixed: [0, 100] },
-  net: { label: 'Net imports', hourLabel: 'Net imports', stops: ['#ff2b74', '#ff7ab0', '#5a6178', '#5cf2ff', '#00ffa3'], diverging: true },
-};
-const hexRgb = h => [1, 3, 5].map(k => parseInt(h.slice(k, k + 2), 16) / 255);
-function rampColor(stops, t) {
-  const x = Math.min(1, Math.max(0, t)) * (stops.length - 1);
-  const k = Math.min(stops.length - 2, Math.floor(x)); const f = x - k;
-  const a = hexRgb(stops[k]); const b = hexRgb(stops[k + 1]);
-  return a.map((v, j) => v + (b[j] - v) * f);
-}
-/** The indicator for one zone: the period's value (P) or hour i. */
-function choroValue(R, metric, P, i) {
-  const col = id => id === 'price' ? (R.cols.price ?? R.cols[Object.keys(R.cols).find(k => k.startsWith('price:'))]) : R.cols[id];
-  const vals = c => c?.values;
-  const mean = a => { let s = 0; let n = 0; for (const x of a) if (!Number.isNaN(x)) { s += x; n++; } return n ? s / n : NaN; };
-  const sum = a => { let s = 0; let n = 0; for (const x of a) if (!Number.isNaN(x)) { s += x; n++; } return n ? s : NaN; };
-  if (metric === 'price') { const a = vals(col('price')); return !a ? NaN : P ? mean(a) : a[i]; }
-  if (metric === 'renew') {
-    if (!P) { const a = vals(col('share:res')); return a ? a[i] : NaN; }
-    const r = vals(col('gen:res')); const t = vals(col('gen:total'));
-    if (r && t) { let a = 0; let b = 0; for (let k = 0; k < r.length; k++) if (!Number.isNaN(r[k]) && !Number.isNaN(t[k])) { a += r[k]; b += t[k]; } return b > 0 ? (100 * a) / b : NaN; }
-    const sh = vals(col('share:res')); return sh ? mean(sh) : NaN;
-  }
-  const c = col('netflow:total'); if (!c) return NaN;
-  return P ? (/Wh$/.test(c.unit) ? sum(c.values) : mean(c.values)) : c.values[i];
-}
 
-// glowing, pulsing border of a coloured zone (one material per zone: its colour and rhythm)
+// glowing border of a coloured zone (one material per zone: its colour)
 function choroGlowMat(THREE) {
   return new THREE.ShaderMaterial({
-    uniforms: { uColor: { value: new THREE.Color() }, uT: { value: 0 }, uSpeed: { value: 2 }, uPhase: { value: 0 }, uNight: { value: 1 }, uLen: { value: 10 } },
+    uniforms: { uColor: { value: new THREE.Color() }, uNight: { value: 1 } },
     vertexShader: `varying vec2 vUv;
       void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-    fragmentShader: `uniform vec3 uColor; uniform float uT; uniform float uSpeed; uniform float uPhase; uniform float uNight; uniform float uLen; varying vec2 vUv;
+    fragmentShader: `uniform vec3 uColor; uniform float uNight; varying vec2 vUv;
       void main() {
         float k = abs(vUv.y - 0.5) * 2.0;
         float core = exp(-k * k * 22.0); float halo = exp(-k * k * 2.6);
@@ -161,32 +92,8 @@ function choroGlowMat(THREE) {
   });
 }
 
-const REGION = (() => { try { return new Intl.DisplayNames(['en'], { type: 'region' }); } catch { return null; } })();
-const placeName = key => AREA_BY_KEY[key]?.label ?? (REGION && /^[A-Z]{2}$/.test(key) ? REGION.of(key) : key);
 
-function loadGeo() {
-  geoPromise ??= fetch(new URL('../../geo/zones.geojson', import.meta.url)).then(r => {
-    if (!r.ok) throw new Error('zones.geojson: HTTP ' + r.status);
-    return r.json();
-  });
-  return geoPromise;
-}
 
-// ---------- geometry helpers ----------
-function ringArea(ring) {
-  let a = 0;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) a += (ring[j][0] + ring[i][0]) * (ring[j][1] - ring[i][1]);
-  return a / 2;
-}
-function ringCentroid(ring) {
-  let x = 0; let y = 0; let a = 0;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const f = ring[j][0] * ring[i][1] - ring[i][0] * ring[j][1];
-    x += (ring[j][0] + ring[i][0]) * f; y += (ring[j][1] + ring[i][1]) * f; a += f;
-  }
-  return a ? [x / (3 * a), y / (3 * a)] : ring[0];
-}
-const polygonsOf = g => (!g ? [] : g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : []);
 
 export class PowerMap {
   constructor(host, { onSelectZone, onTimeChange, onIndex, onPlay } = {}) {
@@ -230,7 +137,7 @@ export class PowerMap {
     this.sun = sun;
 
     this.reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    // phones and tablets: no bloom pass (battery, heat); the night look stays
+    // phones and tablets: lighter extras (battery, heat)
     this.lite = matchMedia('(pointer: coarse)').matches || Math.min(screen.width, screen.height) < 700;
 
     this.world = new THREE.Group();
@@ -369,7 +276,6 @@ export class PowerMap {
       const fresh = !mat.userData.to;
       mat.userData.to = { color: land.clone().lerp(c, night ? 0.2 : 0.5), emissive: c };
       if (fresh) { mat.color.copy(mat.userData.to.color); mat.emissive.copy(c); }
-      m.userData.choroPulse = { c, speed: 1.1 + 2.2 * Math.abs(S.diverging ? 2 * tv - 1 : tv), phase: (m.userData.part.length * 1.7) % 6.28 };
       m.material = mat;
     }
     this.updateChoroGlow(partVal, S, lo, hi, night);
@@ -424,10 +330,7 @@ export class PowerMap {
       e.to ??= new THREE.Color();
       e.to.setRGB(r, g, b, THREE.SRGBColorSpace);
       if (!e.shown) { U.uColor.value.copy(e.to); e.shown = true; }
-      U.uSpeed.value = 1.1 + 2.2 * Math.abs(S.diverging ? 2 * tv - 1 : tv);
-      U.uPhase.value = (part.length * 1.7) % 6.28;
       U.uNight.value = night ? 1 : 0;
-      U.uLen.value = this.u * 14;
       e.mat.blending = night ? THREE.AdditiveBlending : THREE.NormalBlending;
       e.group.visible = true;
     }
@@ -435,10 +338,10 @@ export class PowerMap {
   tickChoro(t, dt = 0.04) {
     const G = this.choroGlow; if (!G) return;
     const k = this.reduceMotion ? 1 : 1 - Math.exp(-dt * 7); // colours glide to their new value
-    for (const e of G.parts.values()) if (e.group.visible) { e.mat.uniforms.uT.value = t; if (e.to) e.mat.uniforms.uColor.value.lerp(e.to, k); }
+    for (const e of G.parts.values()) if (e.group.visible && e.to) e.mat.uniforms.uColor.value.lerp(e.to, k);
     const night = THEME.map.bloom > 0;
     for (const m of this.pickables ?? []) {
-      const P = m.userData.choroPulse; if (!P || m.material !== m.userData.choroMat) continue;
+      if (m.material !== m.userData.choroMat) continue;
       const to = m.material.userData.to; if (to) { m.material.color.lerp(to.color, k); m.material.emissive.lerp(to.emissive, k); }
       m.material.emissiveIntensity = night ? 0.12 : 0.05;
     }
@@ -674,8 +577,10 @@ export class PowerMap {
       const shapes = this.shapesOf(f.geometry);
       if (!shapes.length) continue;
       const mesh = new THREE.Mesh(new THREE.ShapeGeometry(shapes, 1), isMember ? plateMat : isNb ? nbMat : landMat);
-      mesh.position.z = BASE_H;
       mesh.geometry.computeBoundingBox();
+      // small shapes (enclaves like San Marino) sit a hair above the country round them
+      const bb = mesh.geometry.boundingBox; const small = (bb.max.x - bb.min.x) * (bb.max.y - bb.min.y) < 4;
+      mesh.position.z = BASE_H + (small ? 0.003 : 0);
       mesh.receiveShadow = true;
       mesh.userData.key = isMember ? this.area : keyOfPart(key);
       mesh.userData.part = key;
@@ -719,7 +624,7 @@ export class PowerMap {
     Object.assign(hub.userData, { halo: hubHalo });
     this.world.add(hub);
     this.hub = hub;
-    this.viz = null; this.pulses = [];
+    this.viz = null;
 
     // fly lines to the neighbours: a hairline trajectory with a dot of light travelling in the flow direction
     const white = new THREE.Color(0xffffff);
@@ -1125,7 +1030,7 @@ export class PowerMap {
   frame() {
     if (!this.visible || document.hidden) return;
     if (this.pendingT !== undefined) this.applyTime();
-    // ambient animation at ~30 fps; nothing when motion is reduced
+    // draw at the screen's rate while something moves, nothing while the map is still
     const now = performance.now();
     const moving = !this.reduceMotion && (this.fly || this.camTo || this.labelsMoving || this.hoverKey || now < (this.busyUntil || 0) || (this.arcs ?? []).some(A => A.live));
     if (!this.dirty && !moving) return;
@@ -1156,7 +1061,6 @@ export class PowerMap {
     this.tickCam(dt);
     this.tickHover(t);
     this.tickChoro(t, dt);
-    for (const r of this.pulses ?? []) r.visible = false;
     this.renderer.render(this.scene, this.camera);
     this.placeLabels();
   }
@@ -1221,7 +1125,6 @@ export class PowerMap {
     this.world?.traverse(o => { o.geometry?.dispose(); if (o.material && o.material !== this._keep) o.material.dispose?.(); o.userData?.choroMat?.dispose(); o.userData?.baseMat?.dispose?.(); });
     this.world?.clear();
     this.arcs = [];
-    this.pulses = [];
     this.hub = null;
     this.choroGlow = null;
     this.viz = null;

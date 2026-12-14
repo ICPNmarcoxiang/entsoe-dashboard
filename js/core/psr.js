@@ -25,14 +25,9 @@ export const PSR = {
 
 export const WIND = ['B18', 'B19'];
 export const SOLAR = ['B16'];
-export const VRES = [...WIND, ...SOLAR];
 
 export function psrName(code) {
   return PSR[code]?.name ?? code;
-}
-
-export function psrColor(code) {
-  return PSR[code]?.color ?? '#888';
 }
 
 export function psrOrder(code) {

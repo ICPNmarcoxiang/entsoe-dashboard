@@ -33,10 +33,6 @@ const PALETTES = {
 
 export const THEME = { ...PALETTES.dark };
 
-export function currentTheme() {
-  return document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
-}
-
 /** Apply a theme to the page and to THEME (charts must be re-rendered by the caller). */
 export function setTheme(name, { save = true } = {}) {
   const t = PALETTES[name] ? name : 'dark';

@@ -7,7 +7,6 @@ import { renderHero } from './hero.js';
 import { orderIds, csvWide, defaultCsvStyle } from './export.js';
 import { PowerMap } from './map3d.js';
 import { THEME, initTheme, setTheme } from './theme.js';
-import { flagImg } from './flags.js';
 import { enhanceSelect, ddOpenIn } from './dropdown.js';
 import { Snapshot, loadSettings, makeLoader } from './sources.js';
 import { esc, el, download } from './format.js';
@@ -719,10 +718,6 @@ function panelCsv(title, R, ids) {
   const meta = { zones: [state.zone], from: state.from, to: state.to, res: R.res, tz: R.tz };
   const style = localStorage.getItem('entsoe-csv-style') || defaultCsvStyle();
   download(`${state.zone}_${title.replace(/\W+/g, '_')}_${state.from}_${state.to}.csv`, csvWide([{ zone: state.zone, R, ids: cols }], meta, style), 'text/csv;charset=utf-8');
-}
-export function csvCell(v) {
-  const s = String(v ?? '');
-  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
 // ---------------- tabs & boot ----------------

@@ -4,7 +4,7 @@
 Each arc is smoothed once, with its two ends fixed, so the two countries along a border get exactly the same curve
 and three-country corners stay closed. Also splits far-away overseas parts of FR / NL / NO_* into their own shapes.
 
-  python3 scripts/smooth_topo.py topo.json out.geojson [iterations=2]
+  python3 scripts/smooth_topo.py topo.json out.geojson [chaikin iterations=2] [relax passes=4]
 """
 import json
 import math
@@ -39,7 +39,17 @@ def chaikin(pts, n):
     return pts
 
 
-arcs = [chaikin(decode(a), ITER) for a in T['arcs']]
+def relax(pts, n):
+    """Iron out the small zigzags: each point moves towards the middle of its neighbours (ends fixed)."""
+    for _ in range(n):
+        if len(pts) < 3:
+            return pts
+        pts = [pts[0]] + [[0.5 * b[0] + 0.25 * (a[0] + c[0]), 0.5 * b[1] + 0.25 * (a[1] + c[1])] for a, b, c in zip(pts, pts[1:], pts[2:])] + [pts[-1]]
+    return pts
+
+
+RELAX = int(sys.argv[4]) if len(sys.argv) > 4 else 4
+arcs = [chaikin(relax(decode(a), RELAX), ITER) for a in T['arcs']]
 
 
 def ring(ids):
@@ -52,6 +62,12 @@ def ring(ids):
 
 layer = next(iter(T['objects'].values()))
 feats = []
+# arcs on the outer ring of some shape: a hole made of these is another country, not a lake
+outer_arcs = set()
+for g in layer['geometries']:
+    for p in ([g['arcs']] if g.get('type') == 'Polygon' else g.get('arcs', []) if g.get('type') == 'MultiPolygon' else []):
+        if p:
+            outer_arcs.update(i if i >= 0 else ~i for i in p[0])
 for g in layer['geometries']:
     if g.get('type') == 'Polygon':
         polys = [g['arcs']]
@@ -59,7 +75,8 @@ for g in layer['geometries']:
         polys = g['arcs']
     else:
         continue
-    rings = [[ring(p[0])] for p in polys if len(p[0])]
+    # holes: keep those another country fills (Lesotho, San Marino, the Vatican...), drop lakes
+    rings = [[ring(p[0])] + [ring(h) for h in p[1:] if all((i if i >= 0 else ~i) in outer_arcs for i in h)] for p in polys if len(p[0])]
     rings = [r for r in rings if len(r[0]) >= 4]
     if not rings:
         continue
