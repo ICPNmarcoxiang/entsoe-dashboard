@@ -411,6 +411,7 @@ function renderExplorer() {
     };
   });
   renderMap(frame, R, opts);
+  loadChoro(frame, R);
   if (empty.length) {
     const why = !app.loader.client && frame.missing?.length
       ? ` These need an access key: add it in <a href="#" data-goto="settings">Setup</a>.`
@@ -459,6 +460,36 @@ function renderMap(frame, R, opts) {
     app.charts.unshift(strip);
   }
   app.map.update(frame, R, opts).catch(e => { console.warn('3D map unavailable:', e); box.hidden = true; });
+}
+
+// ---- colour every country on the map by an indicator (price, renewable share, net imports) ----
+const CHORO_IDS = ['price', 'share:res', 'gen:res', 'gen:total', 'netflow:total'];
+let choroToken = 0;
+async function loadChoro(frame, R) {
+  const my = ++choroToken;
+  const map = app.map; if (!map) return;
+  const pick = Rz => { const ids = Object.keys(Rz.cols); return ids.length ? Rz : null; };
+  const idsOf = f => [...f.cols.keys(), 'gen:res', 'gen:total', 'share:res'].filter((id, k, a) => a.indexOf(id) === k && (CHORO_IDS.includes(id) || id.startsWith('price:')) && f.cols.has(id));
+  const out = {};
+  const own = resampleFor(frame, idsOf(frame));
+  if (pick(own)) out[state.zone] = { R: own };
+  const snapAreas = app.snapshot.summary()?.areas ?? [];
+  const live = !!app.loader.client;
+  const zones = [...new Set([...snapAreas, ...(live ? AREA_BY_KEY[state.zone]?.neighbours ?? [] : [])])].filter(z => z !== state.zone && AREA_BY_KEY[z]);
+  const { start, end } = rangeUtc(state.zone);
+  map.setChoro({ ...out }, zones.length ? `loading 0/${zones.length}` : '');
+  let k = 0;
+  for (const z of zones) {
+    if (my !== choroToken) return;
+    try {
+      const f = await app.loader.load(z, ['price', 'gen', 'flows'], start, end);
+      if (my !== choroToken) return;
+      const Rz = resampleFor(f, idsOf(f), state.zone);
+      if (pick(Rz)) out[z] = { R: Rz };
+    } catch { /* zone not available: stays grey */ }
+    k++;
+    if (my === choroToken && app.map === map) map.setChoro({ ...out }, k < zones.length ? `loading ${k}/${zones.length}` : '');
+  }
 }
 
 function buildStrip(R, id) {

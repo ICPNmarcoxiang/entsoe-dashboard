@@ -90,6 +90,36 @@ function stripAlong(pts, width, raw = false) {
   g.setIndex(idx);
   return g;
 }
+// ---- choropleth: countries coloured by an indicator ----
+const CHORO = {
+  price: { label: 'Average price', hourLabel: 'Price', stops: ['#2f6fdc', '#7c5cd6', '#e0567a', '#f2a33a'] },
+  renew: { label: 'Renewable share', hourLabel: 'Renewable share', stops: ['#7a5a3a', '#b8a53a', '#3fbf7f'], fixed: [0, 100] },
+  net: { label: 'Net imports', hourLabel: 'Net imports', stops: ['#ff6b81', '#8a8fa3', '#3ddc97'], diverging: true },
+};
+const hexRgb = h => [1, 3, 5].map(k => parseInt(h.slice(k, k + 2), 16) / 255);
+function rampColor(stops, t) {
+  const x = Math.min(1, Math.max(0, t)) * (stops.length - 1);
+  const k = Math.min(stops.length - 2, Math.floor(x)); const f = x - k;
+  const a = hexRgb(stops[k]); const b = hexRgb(stops[k + 1]);
+  return a.map((v, j) => v + (b[j] - v) * f);
+}
+/** The indicator for one zone: the period's value (P) or hour i. */
+function choroValue(R, metric, P, i) {
+  const col = id => id === 'price' ? (R.cols.price ?? R.cols[Object.keys(R.cols).find(k => k.startsWith('price:'))]) : R.cols[id];
+  const vals = c => c?.values;
+  const mean = a => { let s = 0; let n = 0; for (const x of a) if (!Number.isNaN(x)) { s += x; n++; } return n ? s / n : NaN; };
+  const sum = a => { let s = 0; let n = 0; for (const x of a) if (!Number.isNaN(x)) { s += x; n++; } return n ? s : NaN; };
+  if (metric === 'price') { const a = vals(col('price')); return !a ? NaN : P ? mean(a) : a[i]; }
+  if (metric === 'renew') {
+    if (!P) { const a = vals(col('share:res')); return a ? a[i] : NaN; }
+    const r = vals(col('gen:res')); const t = vals(col('gen:total'));
+    if (r && t) { let a = 0; let b = 0; for (let k = 0; k < r.length; k++) if (!Number.isNaN(r[k]) && !Number.isNaN(t[k])) { a += r[k]; b += t[k]; } return b > 0 ? (100 * a) / b : NaN; }
+    const sh = vals(col('share:res')); return sh ? mean(sh) : NaN;
+  }
+  const c = col('netflow:total'); if (!c) return NaN;
+  return P ? (/Wh$/.test(c.unit) ? sum(c.values) : mean(c.values)) : c.values[i];
+}
+
 const REGION = (() => { try { return new Intl.DisplayNames(['en'], { type: 'region' }); } catch { return null; } })();
 const placeName = key => AREA_BY_KEY[key]?.label ?? (REGION && /^[A-Z]{2}$/.test(key) ? REGION.of(key) : key);
 
@@ -192,6 +222,10 @@ export class PowerMap {
     this.host.querySelector('.map-play').onclick = () => this.togglePlay();
     const mb = this.host.querySelector('.map-mode');
     if (mb) mb.onclick = e => { const b = e.target.closest('button[data-mode]'); if (b) this.setMode(b.dataset.mode); };
+    this.metric = localStorage.getItem('entsoe-map-metric') || 'price';
+    const mc = this.host.querySelector('.map-choro');
+    if (mc) mc.onclick = e => { const b = e.target.closest('button[data-m]'); if (b) { localStorage.setItem('entsoe-map-metric', b.dataset.m); this.setMetric(b.dataset.m); } };
+    this.syncChoroUi();
     this.syncMode();
 
     new ResizeObserver(() => this.resize()).observe(canvasBox);
@@ -211,6 +245,68 @@ export class PowerMap {
     return hit?.object.userData.key ?? null;
   }
 
+  // ---------- choropleth ----------
+  /** data: { zoneKey: { R } } for every zone with data (resampled like the charts). */
+  setChoro(data, note = '') { this.choroData = data; this.choroNote = note; this.applyChoro(); }
+  setMetric(m) { this.metric = m; this.applyChoro(); this.syncChoroUi(); }
+  syncChoroUi() {
+    const box = this.host.querySelector('.map-choro'); if (!box) return;
+    box.querySelectorAll('button[data-m]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.m === (this.metric ?? 'price'))));
+  }
+  choroText(v, metric = this.metric ?? 'price') {
+    if (v === undefined || Number.isNaN(v)) return '–';
+    if (metric === 'price') return `${fmtNum(v, 0)} €/MWh`;
+    if (metric === 'renew') return `${fmtNum(v, 0)} %`;
+    const u = this.choroUnit ?? 'MWh';
+    return `${v >= 0 ? '+' : '−'}${readable(Math.abs(v), u).join(' ')}`;
+  }
+  applyChoro() {
+    if (!this.R || !this.choroData || !this.pickables || !THREE) return;
+    const metric = this.metric ?? 'price'; const S = CHORO[metric];
+    const P = this.period; const i = this.i ?? 0;
+    this.choroUnit = this.R.cols['netflow:total']?.unit ?? this.choroUnit;
+    // value per map part: single bidding zones first, country aggregates fill the gaps
+    const partVal = new Map();
+    const t0 = this.R.t[i];
+    const entries = Object.entries(this.choroData).map(([z, d]) => [z, choroValue(d.R, metric, P, d.R === this.R ? i : d.R.t.indexOf(t0))]).filter(([, v]) => !Number.isNaN(v));
+    for (const pass of [false, true]) {
+      for (const [z, v] of entries) {
+        if (!!AREA_BY_KEY[z]?.members !== pass) continue;
+        for (const part of partsOf(z)) if (!partVal.has(part)) partVal.set(part, { z, v });
+      }
+    }
+    this.partVal = partVal;
+    const vs = [...partVal.values()].map(o => o.v);
+    let lo = Math.min(...vs); let hi = Math.max(...vs);
+    if (S.fixed) { lo = Math.max(S.fixed[0], Math.floor(lo / 10) * 10); hi = Math.min(S.fixed[1], Math.ceil(hi / 10) * 10); }
+    if (S.diverging) { const m = Math.max(Math.abs(lo), Math.abs(hi)) || 1; lo = -m; hi = m; }
+    if (!(hi > lo)) { hi = lo + 1; }
+    const M = THEME.map; const night = M.bloom > 0;
+    const land = new THREE.Color(M.land);
+    for (const m of this.pickables) {
+      if (m.userData.viz) continue;
+      m.userData.baseMat ??= m.material;
+      const pv = partVal.get(m.userData.part);
+      if (!pv) { m.material = m.userData.baseMat; continue; }
+      const mat = m.userData.choroMat ??= fadeAtEdges(new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0.1 }));
+      const [r, g, b] = rampColor(S.stops, (pv.v - lo) / (hi - lo));
+      const c = new THREE.Color().setRGB(r, g, b, THREE.SRGBColorSpace);
+      mat.color.copy(land).lerp(c, night ? 0.6 : 0.72);
+      mat.emissive.copy(c).multiplyScalar(night ? 0.14 : 0);
+      m.material = mat;
+    }
+    // legend
+    const box = this.host.querySelector('.map-choro'); if (!box) return;
+    box.hidden = false;
+    box.querySelector('.mc-title').textContent = `${P ? S.label : S.hourLabel}${P ? '' : ' · this hour'}`;
+    box.querySelector('.mc-bar').style.background = `linear-gradient(90deg, ${S.stops.join(', ')})`;
+    box.querySelector('.mc-lo').textContent = S.diverging ? `${this.choroText(lo, metric)} export` : this.choroText(lo, metric);
+    box.querySelector('.mc-hi').textContent = S.diverging ? `${this.choroText(hi, metric)} import` : this.choroText(hi, metric);
+    const nz = new Set([...partVal.values()].map(o => o.z)).size;
+    box.querySelector('.mc-note').textContent = `${nz} zone${nz === 1 ? '' : 's'} with data${this.choroNote ? ' · ' + this.choroNote : ''} · grey: no data`;
+    this.dirty = true;
+  }
+
   // ---------- hover: the country under the mouse lights up, a spark runs along its border ----------
   setHover(key, e) {
     const tip = this.tip ??= Object.assign(document.createElement('div'), { className: 'map-tip' });
@@ -228,7 +324,11 @@ export class PowerMap {
     this.dirty = true;
     if (!key) return;
     const selectable = key !== this.area && AREA_BY_KEY[key];
-    tip.innerHTML = `<b>${flagImg(key)}${esc(placeName(key))}</b><span>${key === this.area ? 'the zone shown' : selectable ? 'click to open' : 'no data in this view'}</span>`;
+    const pv0 = (this.pickables ?? []).find(o => o.userData.key === key && !o.userData.viz && this.partVal?.has(o.userData.part));
+    const pv = pv0 && this.partVal.get(pv0.userData.part);
+    const S = CHORO[this.metric ?? 'price'];
+    const valLine = pv ? `<em>${esc(this.period ? S.label : S.hourLabel)}: <b>${esc(this.choroText(pv.v))}</b>${pv.z !== key && AREA_BY_KEY[pv.z]?.members ? ` <small>(${esc(placeName(pv.z))})</small>` : ''}</em>` : '<em>no data for this view</em>';
+    tip.innerHTML = `<b>${flagImg(key)}${esc(placeName(key))}</b>${valLine}<span>${key === this.area ? 'the zone shown' : selectable ? 'click to open' : ''}</span>`;
     const M = THEME.map; const night = M.bloom > 0;
     const accent = new THREE.Color(night ? 0x7fe0ff : M.zoneEdge);
     const group = new THREE.Group();
@@ -517,6 +617,7 @@ export class PowerMap {
     this.buildLabels(neighbourKeys);
     this.lastIndex = this.defaultIndex();
     this.setIndex(this.lastIndex, true);
+    this.applyChoro();
   }
 
   stackLayers(R, opts) {
@@ -770,6 +871,7 @@ export class PowerMap {
     this.host.querySelector('.map-legend').innerHTML = this.viz && items.length
       ? (caption ? `<span class="cap">${esc(caption)}</span>` : '') + items.map(L => `<span><i style="background:${L.color}"></i>${esc(L.name)}</span>`).join('')
       : '';
+    if (this.choroData) this.applyChoro();
   }
 
   togglePlay() { if (this.playing) this.stop(); else this.play(); }
@@ -889,7 +991,7 @@ export class PowerMap {
 
   disposeWorld() {
     if (this.hover) { this.hover.group.removeFromParent(); this.hover.group.traverse(o => { if (o.geometry && !o.userData.shared) o.geometry.dispose(); o.material?.dispose?.(); }); this.hover = null; this.hoverKey = null; this.tip?.classList.remove('on'); }
-    this.world?.traverse(o => { o.geometry?.dispose(); if (o.material && o.material !== this._keep) o.material.dispose?.(); });
+    this.world?.traverse(o => { o.geometry?.dispose(); if (o.material && o.material !== this._keep) o.material.dispose?.(); o.userData?.choroMat?.dispose(); o.userData?.baseMat?.dispose?.(); });
     this.world?.clear();
     this.arcs = [];
     this.pulses = [];
