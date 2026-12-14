@@ -10,13 +10,14 @@ old zone covers goes to the nearest zone, cell by cell. That keeps every border,
 
   pip install shapely
   python3 scripts/build_world_osm.py OSM_map.geo.json OLD_zones.geojson OUT_raw.geojson
-  npx mapshaper OUT_raw.geojson -simplify 6% keep-shapes -filter-islands min-area=4km2 \
-      -o geo/zones.geojson precision=0.01 format=geojson
+  npx mapshaper OUT_raw.geojson -simplify 5% keep-shapes -filter-islands min-area=6km2 \
+      -o topo.json format=topojson no-quantization
+  python3 scripts/smooth_topo.py topo.json geo/zones.geojson   # rounded curves, shared borders stay shared
 """
 import json
 import sys
 
-from shapely.geometry import MultiPolygon, box, mapping, shape
+from shapely.geometry import MultiPolygon, Polygon, box, mapping, shape
 from shapely.ops import unary_union
 from shapely.strtree import STRtree
 from shapely.validation import make_valid
@@ -66,7 +67,7 @@ def polys(g):
     if g.is_empty:
         return []
     if g.geom_type == 'Polygon':
-        return [g]
+        return [Polygon(g.exterior)]
     return [p for q in getattr(g, 'geoms', []) for p in polys(q)]
 
 
@@ -89,6 +90,12 @@ def split(country, keys):
             if not part.is_empty:
                 got[k].append(part); used.append(part)
         rest = P.difference(unary_union(used)) if used else P
+        # slivers along the coast: each zone takes what lies within ~10 km of it (borders stay smooth)
+        for k, z in zones.items():
+            if rest.is_empty: break
+            claim = rest.intersection(z.buffer(0.1))
+            if not claim.is_empty and claim.area > 0:
+                got[k].append(claim); rest = rest.difference(claim)
         if rest.is_empty:
             continue
         x0, y0, x1, y1 = rest.bounds
@@ -97,8 +104,8 @@ def split(country, keys):
         while x < x1:
             y = y0
             while y < y1:
-                cells.append(box(x, y, x + 0.1, y + 0.1)); y += 0.1
-            x += 0.1
+                cells.append(box(x, y, x + 0.05, y + 0.05)); y += 0.05
+            x += 0.05
         tree = STRtree(cells)
         for i in tree.query(rest):
             piece = cells[i].intersection(rest)

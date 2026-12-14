@@ -59,6 +59,36 @@ let geoBox = null; // lon/lat bounds of the map data
 const hex = n => '#' + n.toString(16).padStart(6, '0');
 
 let geoPromise = null;
+/**
+ * The outer border of a group of shapes, as runs of points: edges shared by two shapes of the group (the line
+ * between two zones of one country, say) are left out. Shared borders have the very same points in both shapes.
+ * @param target the geometry whose rings to walk; group: every geometry of the group (target included)
+ */
+function outerRuns(target, group) {
+  const pk = p => `${p[0].toFixed(3)},${p[1].toFixed(3)}`;
+  const ek = (a, b) => { const x = pk(a); const y = pk(b); return x < y ? x + '|' + y : y + '|' + x; };
+  const count = new Map();
+  if (group.length > 1) for (const g of group) for (const poly of polygonsOf(g)) { const r = poly[0]; for (let i = 1; i < r.length; i++) { const k = ek(r[i - 1], r[i]); count.set(k, (count.get(k) || 0) + 1); } }
+  const runs = [];
+  for (const poly of polygonsOf(target)) {
+    const r = poly[0]; if (r.length < 4) continue;
+    if (group.length < 2) { runs.push(r); continue; }
+    const own = []; let cur = [];
+    for (let i = 1; i < r.length; i++) {
+      if ((count.get(ek(r[i - 1], r[i])) || 0) > 1) { if (cur.length > 1) own.push(cur); cur = []; continue; }
+      if (!cur.length) cur.push(r[i - 1]);
+      cur.push(r[i]);
+    }
+    // the ring is closed: a run that reaches its end goes on into the run that starts it
+    if (cur.length > 1) {
+      if (own.length && own[0][0] === r[0]) own[0] = cur.concat(own[0].slice(1));
+      else own.push(cur);
+    }
+    runs.push(...own);
+  }
+  return runs;
+}
+
 /** A flat strip along a curve, in the map plane: uv.x runs along it, uv.y across it (0..1). */
 function ribbon(curve, width, n = 160) { return stripAlong(curve.getSpacedPoints(n), width); }
 /** Same strip along a list of points; uv.x is the distance along it (normalised unless raw = true). */
@@ -375,8 +405,8 @@ export class PowerMap {
         const feat = this.features.get(part); if (!feat) continue;
         const mat = choroGlowMat(THREE);
         const group = new THREE.Group();
-        for (const poly of polygonsOf(feat.geometry)) {
-          const ring = poly[0]; if (ring.length < 4) continue;
+        const mates = [...partVal].filter(([, q]) => q.z === pv.z).map(([k]) => this.features.get(k)?.geometry).filter(Boolean);
+        for (const ring of outerRuns(feat.geometry, mates)) {
           const pts = ring.map(p => { const q = this.proj(p); return new V(q[0], q[1], BASE_H + 0.015); });
           const band = new THREE.Mesh(stripAlong(pts, this.u * (night ? 0.5 : 0.24), true), mat);
           band.renderOrder = 15; group.add(band);
@@ -457,11 +487,9 @@ export class PowerMap {
       transparent: true, depthWrite: false, blending: night ? THREE.AdditiveBlending : THREE.NormalBlending,
     });
     const V = THREE.Vector3;
-    for (const m of meshes) {
-      const feat = this.features.get(m.userData.part); if (!feat) continue;
-      for (const poly of polygonsOf(feat.geometry)) {
-        const ring = poly[0];
-        if (ring.length < 4) continue;
+    const hg = [...new Set(meshes.map(m => m.userData.part))].map(k => this.features.get(k)?.geometry).filter(Boolean);
+    for (const geom of hg) {
+      for (const ring of outerRuns(geom, hg)) {
         const pts = ring.map(p => { const q = this.proj(p); return new V(q[0], q[1], BASE_H + 0.02); });
         const band = new THREE.Mesh(stripAlong(pts, this.u * (night ? 0.42 : 0.22), true), lineMat);
         band.renderOrder = 21;
