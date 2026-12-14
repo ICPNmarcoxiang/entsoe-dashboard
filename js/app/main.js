@@ -465,8 +465,12 @@ function markMapHour(t) {
   mapHourRaf = requestAnimationFrame(() => {
     mapHourRaf = 0;
     const t0 = app.mapHour;
-    if (t0 === undefined || t0 === null) return;
+    if (t0 === undefined) return;
     for (const c of app.charts) {
+      if (t0 === null) { // the map shows the whole period: no hour to mark
+        if (!c.isDisposed?.()) c.setOption({ graphic: [{ id: 'maphour', type: 'group', silent: true, invisible: true, children: [] }] });
+        continue;
+      }
       if (c.isDisposed?.()) continue;
       let rect = null; let x = NaN;
       try {

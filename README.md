@@ -19,7 +19,8 @@ imbalance prices, with hourly detail across days, weeks or months.
   as a grid of 100 blocks (one block = 1 % of the period's peak, Generation mix colours), and animated fly lines for the flows with each neighbour (Cross-border
   colours), with flags. Glass panels over the map show, for the same hour, production by source (renewable vs
   fossil), production vs consumption with price and net imports, and the exchanges with neighbours.
-  There is one shared hour: the map follows the pointer (or the pinned hour), and a blue line marks the map's hour
+  By default (Period) the map and its panels show the selected period's totals: energy summed, power and prices
+  averaged. In the Hour view there is one shared hour: the map follows the pointer (or the pinned hour), and a blue line marks the map's hour
   on the time strip and on every chart. ▶ plays through the period (releasing any pin) and moves the charts along.
   Click a neighbour to open it. Phones get a lighter version (no bloom); "reduce motion" stops the animations.
 - **Compare zones**: one metric (price, residual load, wind, renewable share, gas, net imports…) for up to

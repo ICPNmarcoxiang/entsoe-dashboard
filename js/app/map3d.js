@@ -1,4 +1,4 @@
-// 3D map above the Explorer charts (three.js). It always shows the same hour as the charts:
+// 3D map above the Explorer charts (three.js). It shows the selected period's totals, or (hour view) the same hour as the charts:
 // the zone is a column stacked by fuel (colours of the Generation mix panel), and arcs to the
 // neighbours carry the cross-border flows (colours of the Cross-border panel).
 import { PSR, GROUPS, OTHER_COLOR } from '../core/psr.js';
@@ -7,7 +7,7 @@ import { fmtLocal } from '../core/time.js';
 import { borderLayout } from './charts.js';
 import { fmtNum, esc } from './format.js';
 import { THEME } from './theme.js';
-import { renderHud } from './maphud.js';
+import { renderHud, readable } from './maphud.js';
 import { flagImg } from './flags.js';
 import { buildZoneViz } from './zoneviz.js';
 
@@ -105,6 +105,7 @@ export class PowerMap {
     this.ready = this.init();
     this.i = 0;
     this.playing = false;
+    this.period = true; // show the selected period's totals (default) or one hour
   }
 
   async init() {
@@ -171,6 +172,9 @@ export class PowerMap {
     });
 
     this.host.querySelector('.map-play').onclick = () => this.togglePlay();
+    const mb = this.host.querySelector('.map-mode');
+    if (mb) mb.onclick = e => { const b = e.target.closest('button[data-mode]'); if (b) this.setMode(b.dataset.mode); };
+    this.syncMode();
 
     new ResizeObserver(() => this.resize()).observe(canvasBox);
     this.visible = true;
@@ -574,6 +578,7 @@ export class PowerMap {
   /** Show the interval that contains local time t (as used on the charts' x axis). */
   setTime(t) {
     if (!this.R || t === null || t === undefined) return;
+    if (this.period) { this.hourT = t; return; } // period view: the map does not follow the pointer
     this.pendingT = t; // applied once per animation frame (pointer moves fire much faster)
     if (!this.visible || document.hidden) this.applyTime();
   }
@@ -589,18 +594,50 @@ export class PowerMap {
     this.setIndex(lo);
   }
 
+  setMode(mode) {
+    const period = mode === 'period';
+    if (period === this.period) return;
+    this.period = period;
+    if (period) this.stop();
+    this.syncMode();
+    if (!this.R) return;
+    if (!period && this.hourT !== undefined) { this.pendingT = this.hourT; this.hourT = undefined; this.applyTime(); }
+    this.setIndex(this.i, true);
+  }
+
+  syncMode() {
+    for (const b of this.host.querySelectorAll('.map-mode button')) b.setAttribute('aria-pressed', String((b.dataset.mode === 'period') === this.period));
+    this.host.classList.toggle('period', this.period);
+    const sub = this.host.querySelector('.map-head .sub');
+    if (sub) sub.textContent = this.period ? 'totals for the selected period' : 'same hour as the charts below';
+  }
+
   setIndex(i, force = false) {
     if (!this.R || (!force && i === this.i)) return;
     this.i = i;
     this.dirty = true;
     const R = this.R;
-    this.viz?.set(i);
+    // values to show: hour i, or the whole period (energy is summed, power and prices are averaged)
+    const P = this.period;
+    const isEnergy = unit => /Wh$/.test(unit || '');
+    const agg = (arr, unit, mean = false) => {
+      let sum = 0; let n = 0;
+      for (let k = 0; k < arr.length; k++) { const x = arr[k]; if (!Number.isNaN(x)) { sum += x; n++; } }
+      return n ? (mean || !isEnergy(unit) ? sum / n : sum) : NaN;
+    };
+    const at = (arr, unit, mean = false) => (P ? agg(arr, unit, mean) : arr[i]);
+    const txt = (v, unit) => readable(v, unit).join(' ');
+    const genUnit = this.layers.length ? (R.cols[Object.keys(R.cols).find(id => /^gen:B\d\d$/.test(id))]?.unit ?? '') : '';
+    const lv = this.layers.map(L => (P ? agg(L.vals, genUnit) : L.vals[i]) || 0);
+    this.viz?.set(i, P ? { vals: lv, full: isEnergy(genUnit) } : null);
     this.zoneLabel.pos.z = this.viz?.labelZ ?? BASE_H + 0.8; // fixed per look: steady while the hour changes
 
     // arcs
-    for (const A of this.arcs) {
-      const v = A.values[i];
-      const a = Number.isNaN(v) ? 0 : Math.abs(v) / this.maxFlow;
+    const flowVals = this.arcs.map(A => at(A.values, R.cols[A.id]?.unit));
+    const maxNow = P ? Math.max(1e-9, ...flowVals.map(v => (Number.isNaN(v) ? 0 : Math.abs(v)))) : this.maxFlow;
+    this.arcs.forEach((A, k) => {
+      const v = flowVals[k];
+      const a = Number.isNaN(v) ? 0 : Math.abs(v) / maxNow;
       A.v = v;
       A.dir = v >= 0 ? 1 : -1; // + import: from neighbour into the zone
       A.tube.material.uniforms.uAlpha.value = Number.isNaN(v) ? 0.3 : 0.6 + 0.4 * Math.sqrt(a);
@@ -612,43 +649,51 @@ export class PowerMap {
       A.marker.visible = !Number.isNaN(v);
       A.marker.userData.disc.scale.setScalar(this.u * (0.35 + 0.45 * Math.sqrt(a)));
       const unit = R.cols[A.id]?.unit ?? '';
-      A.label.v.textContent = Number.isNaN(v) ? '–' : (v >= 0 ? '→ ' : '← ') + fmtNum(Math.abs(v), 0) + ' ' + unit;
+      A.label.v.textContent = Number.isNaN(v) ? '–' : (v >= 0 ? '→ ' : '← ') + txt(Math.abs(v), unit);
       A.label.el.classList.toggle('exp', v < 0);
-    }
+    });
     // zone label: name, price, production
     const priceCol = R.cols.price ?? Object.entries(R.cols).find(([id]) => id.startsWith('price:'))?.[1];
-    const price = priceCol?.values[i];
-    const genUnit = this.layers.length ? (R.cols[Object.keys(R.cols).find(id => /^gen:B\d\d$/.test(id))]?.unit ?? '') : '';
+    const price = priceCol ? at(priceCol.values, priceCol.unit, true) : NaN;
     const zl = this.zoneLabel.el;
-    zl.querySelector('.price').textContent = priceCol && !Number.isNaN(price) ? `${fmtNum(price, 0)} ${priceCol.unit.replace('EUR', '€')}` : '';
+    const pu = priceCol?.unit.replace('EUR', '€') ?? '';
+    zl.querySelector('.price').textContent = priceCol && !Number.isNaN(price) ? `${P ? 'avg ' : ''}${fmtNum(price, 0)} ${pu}` : '';
     let sub = '';
     if (this.layers.length) {
-      const top = this.layers.filter(L => L.name !== 'Net imports').sort((a, b) => b.vals[i] - a.vals[i])[0];
-      const prod = this.layers.filter(L => L.name !== 'Net imports').reduce((s, L) => s + L.vals[i], 0);
-      if (prod > 0) sub = `${fmtNum(prod, 0)} ${genUnit} produced${top && top.vals[i] > 0 ? ` · mostly ${top.name.toLowerCase()}` : ''}`;
+      const own = this.layers.map((L, k) => [L, lv[k]]).filter(([L]) => L.name !== 'Net imports');
+      const top = own.slice().sort((a, b) => b[1] - a[1])[0];
+      const prod = own.reduce((s2, [, v]) => s2 + v, 0);
+      const verb = isEnergy(genUnit) ? (P ? 'produced in the period' : 'produced') : (P ? 'average output' : 'output');
+      if (prod > 0) sub = `${txt(prod, genUnit)} ${verb}${top && top[1] > 0 ? ` · mostly ${top[0].name.toLowerCase()}` : ''}`;
     }
     zl.querySelector('.sub').textContent = sub;
     for (const L of this.labelItems) L.size = null;
-    this.host.querySelector('.map-time').textContent = fmtLocal(R.t[i], R.res);
-    this.onIndex?.(R.t[i]);
+    const last = this.lastIndex ?? R.t.length - 1;
+    this.host.querySelector('.map-time').textContent = P
+      ? `${fmtLocal(R.t[0], 'day')} → ${fmtLocal(R.t[last], 'day')}`
+      : fmtLocal(R.t[i], R.res);
+    this.onIndex?.(P ? null : R.t[i]); // the charts mark the map's hour only in the hour view
     const netCol = R.cols[this.opts.sched ? 'netsched:total' : 'netflow:total'];
     renderHud(this.host.querySelector('.map-hud'), {
-      layers: this.layers.map(L => ({ name: L.name, color: L.color, v: L.vals[i] })),
+      layers: this.layers.map((L, k) => ({ name: L.name, color: L.color, v: lv[k] })),
       unit: genUnit || R.cols.load?.unit || '',
-      load: R.cols.load?.values[i] ?? NaN, loadUnit: R.cols.load?.unit,
-      price: priceCol ? price : NaN, priceUnit: priceCol?.unit.replace('EUR', '€') ?? '',
-      net: netCol ? netCol.values[i] : NaN,
+      load: R.cols.load ? at(R.cols.load.values, R.cols.load.unit) : NaN, loadUnit: R.cols.load?.unit,
+      period: P, price: priceCol ? price : NaN, priceUnit: pu,
+      net: netCol ? at(netCol.values, netCol.unit) : NaN,
       flows: this.arcs.map(A => ({ nb: A.nb, color: A.color, v: A.v, unit: R.cols[A.id]?.unit ?? '' })),
     });
-    const items = this.layers.filter(L => L.vals[i] > 0).slice().reverse();
+    const items = this.layers.filter((L, k) => lv[k] > 0).slice().reverse();
+    const caption = !this.viz ? '' : !P ? this.viz.caption
+      : isEnergy(genUnit) ? 'Period mix · 1 block = 1 % of production' : "Period average · 1 block = 1 % of the peak";
     this.host.querySelector('.map-legend').innerHTML = items.length
-      ? (this.viz ? `<span class="cap">${esc(this.viz.caption)}</span>` : '') + items.map(L => `<span><i style="background:${L.color}"></i>${esc(L.name)}</span>`).join('')
+      ? (caption ? `<span class="cap">${esc(caption)}</span>` : '') + items.map(L => `<span><i style="background:${L.color}"></i>${esc(L.name)}</span>`).join('')
       : '';
   }
 
   togglePlay() { if (this.playing) this.stop(); else this.play(); }
   play() {
     if (!this.R) return;
+    if (this.period) this.setMode('hour'); // playing goes hour by hour
     this.onPlay?.();
     this.playing = true;
     this.host.classList.add('playing');

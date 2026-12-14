@@ -1,4 +1,4 @@
-// Glass panels laid over the 3D map. They show the same hour as the map and the charts:
+// Glass panels laid over the 3D map. They show what the map shows (the period's totals, or one hour):
 // production by source, production vs consumption, and the exchanges with the neighbours.
 import { fmtNum, esc } from './format.js';
 import { flagImg } from './flags.js';
@@ -6,15 +6,17 @@ import { flagImg } from './flags.js';
 const RENEWABLE = new Set(['Bio', 'Other RES', 'Hydro', 'Wind', 'Solar']);
 const FOSSIL = new Set(['Coal', 'Gas', 'Oil', 'Other fossil']);
 
-/** MWh-like values in a readable unit (keeps MW/GW style units as they are). */
+/** A value in a readable unit: MWh → GWh → TWh (and MW → GW) past 10 000. Returns [number text, unit]. */
+export function readable(v, unit) {
+  const steps = { MWh: 'GWh', GWh: 'TWh', MW: 'GW' };
+  let x = v; let u = unit;
+  while (steps[u] && Math.abs(x) >= 10000) { x /= 1000; u = steps[u]; }
+  return [fmtNum(x, x === v || Math.abs(x) >= 1000 ? 0 : 1), u];
+}
 function qty(v, unit) {
   if (v === null || v === undefined || Number.isNaN(v)) return '–';
-  const a = Math.abs(v);
-  if (unit === 'MWh' || unit === 'MW') {
-    const big = unit === 'MWh' ? 'GWh' : 'GW';
-    if (a >= 10000) return `${fmtNum(v / 1000, 1)}<small>${big}</small>`;
-  }
-  return `${fmtNum(v, 0)}<small>${esc(unit)}</small>`;
+  const [n, u] = readable(v, unit);
+  return `${n}<small>${esc(u)}</small>`;
 }
 
 const arc = (cx, cy, r, a0, a1) => {
@@ -44,7 +46,7 @@ function gauge(prod, cons) {
 
 /**
  * @param host  .map-hud element
- * @param d     { layers:[{name,color,v}], unit, load, loadUnit, price, priceUnit, net, flows:[{nb,color,v,unit}] }
+ * @param d     { period, layers:[{name,color,v}], unit, load, loadUnit, price, priceUnit, net, flows:[{nb,color,v,unit}] }
  */
 export function renderHud(host, d) {
   if (!host) return;
@@ -86,7 +88,7 @@ export function renderHud(host, d) {
         ${ratio ? `<div class="hud-ratio">${ratio >= 1 ? 'produces' : 'covers'} <b>${Math.round(ratio * 100)}%</b> of its demand</div>` : ''}
       </div>
       <div class="hud-foot">
-        <div><b>${d.price === null || Number.isNaN(d.price) ? '–' : fmtNum(d.price, 0) + `<small>${esc(d.priceUnit)}</small>`}</b><span>Price</span></div>
+        <div><b>${d.price === null || Number.isNaN(d.price) ? '–' : fmtNum(d.price, 0) + `<small>${esc(d.priceUnit)}</small>`}</b><span>${d.period ? 'Average price' : 'Price'}</span></div>
         <div class="${d.net >= 0 ? 'pos' : 'neg'}"><b>${Number.isNaN(d.net) || d.net === null ? '–' : (d.net >= 0 ? '+' : '−') + qty(Math.abs(d.net), d.unit)}</b><span>${d.net >= 0 ? 'Net imports' : 'Net exports'}</span></div>
       </div>
     </section>`);
