@@ -141,8 +141,11 @@ ENTSOE_API_KEY=... node scripts/snapshot.mjs
 npm start                               # site + local relay at http://localhost:8787
 ```
 
-Zone shapes (`geo/zones.geojson`) are built from [Natural Earth](https://www.naturalearthdata.com) (public domain) by
-`scripts/build_zones.py`; sub-national zones (IT, DK, NO, SE) are approximated by grouping regions. The map is drawn with
+Zone and country shapes (`geo/zones.geojson`) come from OpenStreetMap: the
+[geo-maps countries-land-1km](https://github.com/simonepri/geo-maps) borders, © OpenStreetMap contributors, under the
+[ODbL](https://opendatacommons.org/licenses/odbl/1.0/). `scripts/build_world_osm.py` cuts the countries split into
+several bidding zones (IT, DK, NO, SE, GB/Northern Ireland, RU/Kaliningrad) along the earlier zone shapes (first built from
+[Natural Earth](https://www.naturalearthdata.com) by `scripts/build_zones.py`), then mapshaper simplifies the result. The map is drawn with
 three.js from jsDelivr. Flags in `vendor/flags/` come from [flag-icons](https://github.com/lipis/flag-icons) (MIT, see
 `vendor/flags/LICENSE`).
 

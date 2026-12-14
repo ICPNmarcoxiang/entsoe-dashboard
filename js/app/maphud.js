@@ -57,7 +57,8 @@ export function renderHud(host, d) {
 
   const when = d.when ? `<span class="when">${esc(d.when)}</span>` : '';
   const panels = [];
-  if (gen.length) {
+  // the production mix is already on the zone card at the top left: no second copy here
+  if (gen.length && d.showMix) {
     const oth = Math.max(0, total - ren - fos);
     const rows = gen.filter(L => L.v > 0).sort((x, y) => y.v - x.v).slice(0, 6);
     panels.push(`<section class="hud-card hud-mix">

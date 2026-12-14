@@ -210,16 +210,47 @@ export class PowerMap {
 
     // click a neighbour to open it
     this.raycaster = new THREE.Raycaster();
-    let down = null;
-    renderer.domElement.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; });
-    renderer.domElement.addEventListener('pointerup', e => {
+    let down = null; let drag = null;
+    const cv = renderer.domElement;
+    // drag with the mouse to pan, wheel to zoom round the pointer, double-click (or the button) to frame the zone again
+    cv.addEventListener('pointerdown', e => {
+      down = [e.clientX, e.clientY];
+      if (e.button === 0 && e.pointerType !== 'touch') drag = { x: e.clientX, y: e.clientY, cx: this.camera.position.x, cy: this.camera.position.y, moved: false };
+    });
+    cv.addEventListener('pointerup', e => {
+      if (drag?.moved) { cv.releasePointerCapture?.(e.pointerId); cv.style.cursor = 'grab'; }
+      drag = null;
       if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;
       const key = this.pick(e);
       if (key && key !== this.area && AREA_BY_KEY[key]) this.onSelectZone?.(key);
     });
-    renderer.domElement.addEventListener('pointermove', e => {
+    cv.addEventListener('wheel', e => {
+      if (!this.view) return;
+      e.preventDefault();
+      const r = cv.getBoundingClientRect();
+      const nx = ((e.clientX - r.left) / r.width) * 2 - 1; const ny = 1 - ((e.clientY - r.top) / r.height) * 2;
+      const h = this.camera.top; const w = h * this.aspect;
+      const wx = this.camera.position.x + nx * w; const wy = this.camera.position.y + ny * h;
+      const step = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+      const h2 = Math.min(70, Math.max((this.frameH || 6) / 2.5, h * Math.exp(step * 0.0015))); // lines and markers are drawn for the zone's scale: not too close
+      this.fly = null;
+      this.applyCam({ x: wx - nx * h2 * this.aspect, y: wy - ny * h2, h: h2 });
+      this.setUserView(true);
+    }, { passive: false });
+    cv.addEventListener('dblclick', () => { if (this.view) { this.setUserView(false); this.frameView(); } });
+    cv.addEventListener('pointermove', e => {
+      if (drag && e.buttons & 1) {
+        const dx = e.clientX - drag.x; const dy = e.clientY - drag.y;
+        if (!drag.moved && Math.hypot(dx, dy) > 4) { drag.moved = true; cv.setPointerCapture?.(e.pointerId); cv.style.cursor = 'grabbing'; this.setHover(null); this.fly = null; }
+        if (drag.moved) {
+          const h = this.camera.top; const r = cv.getBoundingClientRect();
+          this.applyCam({ x: drag.cx - (dx / r.width) * 2 * h * this.aspect, y: drag.cy + (dy / r.height) * 2 * h, h });
+          this.setUserView(true);
+          return;
+        }
+      }
       const key = this.pick(e);
-      renderer.domElement.style.cursor = key && key !== this.area && AREA_BY_KEY[key] ? 'pointer' : 'default';
+      renderer.domElement.style.cursor = key && key !== this.area && AREA_BY_KEY[key] ? 'pointer' : 'grab';
       if (e.pointerType === 'mouse') this.setHover(key, e);
     });
     renderer.domElement.addEventListener('pointerleave', () => this.setHover(null));
@@ -456,7 +487,20 @@ export class PowerMap {
     this.renderer.setSize(w, h, false);
     this.dirty = true;
     this.aspect = w / h;
-    if (this.view) this.frameView();
+    if (this.userView) this.applyCam({ x: this.camera.position.x, y: this.camera.position.y, h: this.camera.top }); // keep the user's view
+    else if (this.view) this.frameView();
+  }
+  /** The user panned or zoomed: keep their view (until the zone changes) and offer a button back to the zone. */
+  setUserView(on) {
+    this.userView = on;
+    this.dirty = true;
+    let b = this.host.querySelector('.map-reset');
+    if (!b && on) {
+      b = Object.assign(document.createElement('button'), { type: 'button', className: 'map-reset', title: 'Back to the zone (or double-click the map)', innerHTML: '⌖ Re-centre' });
+      b.onclick = () => { this.setUserView(false); this.frameView(); };
+      this.canvasBox.after(b);
+    }
+    if (b) b.hidden = !on;
   }
 
   // fit the orthographic frustum to the zone and its neighbours, leaving room for the glass panels at the bottom
@@ -477,6 +521,7 @@ export class PowerMap {
     const cy = center.y - halfH * (1 - free); // the zone sits in the middle of the free area
     const cx = center.x + halfW * (1 - freeW);
     const to = { x: cx, y: cy, h: halfH };
+    this.frameH = halfH;
     if (this.flyFrom && !this.reduceMotion) { this.fly = { from: this.flyFrom, to, t0: performance.now() }; this.flyFrom = null; }
     else if (this.fly) this.fly.to = to; // resized while flying: aim at the new frame
     else this.applyCam(to);
@@ -513,6 +558,7 @@ export class PowerMap {
     this.R = R;
     this.area = frame.area;
     this.fly = null;
+    if (!sameZone) this.setUserView(false);
     if (!sameZone && this.renderer && !this.reduceMotion) { const cv = this.renderer.domElement; cv.style.transition = 'none'; cv.style.opacity = '0.25'; requestAnimationFrame(() => requestAnimationFrame(() => { cv.style.transition = 'opacity .6s ease'; cv.style.opacity = '1'; })); }
     this.opts = opts;
     this.disposeWorld();

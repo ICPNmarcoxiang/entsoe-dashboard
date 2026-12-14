@@ -746,6 +746,11 @@ img.flag { width: 16px; height: 12px; border-radius: 2px; object-fit: cover; fle
   /* Explorer: everything in one window */
   body.app-explorer main { height: calc(100vh - var(--topbar)); overflow: hidden; padding-top: 10px; padding-bottom: 10px; display: flex; flex-direction: column; }
   body.app-explorer #messages { position: fixed; top: calc(var(--topbar) + 10px); right: 18px; z-index: 70; width: min(520px, 46vw); }
+  /* floating notes: solid card with a shadow, so the map and its controls never show through the text */
+  body.app-explorer #messages .msg { box-shadow: 0 12px 32px rgba(0, 0, 0, .45); font-size: 12.5px; }
+  body.app-explorer #messages .msg.warn { background: linear-gradient(var(--warn-bg), var(--warn-bg)), var(--surface-1); }
+  body.app-explorer #messages .msg.error { background: linear-gradient(var(--err-bg), var(--err-bg)), var(--surface-1); }
+  body.app-explorer #messages .msg.info { background: linear-gradient(var(--info-bg), var(--info-bg)), var(--surface-1); }
   body.app-explorer #view-explorer.active { display: flex; flex-direction: column; gap: 10px; flex: 1; min-height: 0; }
   body.app-explorer #view-explorer > .empty.welcome:not([hidden]) { margin: auto; }
   /* key figures: one compact row */
@@ -762,8 +767,14 @@ img.flag { width: 16px; height: 12px; border-radius: 2px; object-fit: cover; fle
   body.app-explorer .tile .spark { opacity: .45; }
   /* the map takes all the room that is left */
   body.app-explorer .mapbox { flex: 1; min-height: 0; margin: 0; display: flex; flex-direction: column; padding: 10px 10px 4px 14px; }
-  body.app-explorer .map-head { flex: none; }
-  body.app-explorer .map-stage { flex: 1; min-height: 0; height: auto; padding-top: 0; margin-top: 8px; }
+  /* no title bar: Period / Hour, the time and play float as a pill at the top of the map */
+  body.app-explorer .mapbox { position: relative; padding-top: 10px; }
+  body.app-explorer .map-head { position: absolute; z-index: 4; top: 22px; left: 50%; transform: translateX(-50%); }
+  body.app-explorer .map-head h4 { display: none; }
+  body.app-explorer .map-ctrl { margin: 0; padding: 4px; gap: 6px; border-radius: 14px; background: color-mix(in srgb, var(--surface-1) 92%, transparent); border: 1px solid var(--border); box-shadow: var(--shadow-1); }
+  body.app-explorer .map-ctrl .map-mode { padding: 2px; }
+  body.app-explorer .map-stage { flex: 1; min-height: 0; height: auto; padding-top: 0; margin-top: 0; }
+  body.app-explorer .map-reset { top: 66px; }
   body.app-explorer .map-canvas, body.app-explorer .map-labels, body.app-explorer .map-stage::after { bottom: 0; height: auto; }
   body.app-explorer .map-strip { flex: none; height: 58px; }
   /* panels: a column on the right of the map */
@@ -943,3 +954,12 @@ body.app-explorer .map-side { -webkit-mask-image: linear-gradient(180deg, #000 c
 /* native date fields: calendar icon in the theme */
 input[type="date"]::-webkit-calendar-picker-indicator { cursor: pointer; opacity: .6; }
 :root:not([data-theme="light"]) input[type="date"]::-webkit-calendar-picker-indicator { filter: invert(1); }
+
+/* pan / zoom: button back to the zone */
+.map-reset { position: absolute; z-index: 4; left: 50%; top: 12px; transform: translateX(-50%); padding: 6px 12px; border-radius: 999px; font: inherit; font-size: 12px; font-weight: 600;
+  color: var(--text-primary); background: color-mix(in srgb, var(--surface-1) 92%, transparent); border: 1px solid var(--border); box-shadow: var(--shadow-1); cursor: pointer; }
+.map-reset:hover { border-color: var(--accent); background: var(--accent-soft); }
+.map-reset[hidden] { display: none; }
+/* map data credit (ODbL) */
+.map-attrib { position: absolute; z-index: 3; left: 50%; bottom: 4px; transform: translateX(-50%); font-size: 10px; color: var(--text-muted); text-decoration: none; opacity: .75; white-space: nowrap; }
+.map-attrib:hover { opacity: 1; text-decoration: underline; }
