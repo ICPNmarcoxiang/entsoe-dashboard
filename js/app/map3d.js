@@ -92,9 +92,9 @@ function stripAlong(pts, width, raw = false) {
 }
 // ---- choropleth: countries coloured by an indicator ----
 const CHORO = {
-  price: { label: 'Average price', hourLabel: 'Price', stops: ['#2f6fdc', '#7c5cd6', '#e0567a', '#f2a33a'] },
-  renew: { label: 'Renewable share', hourLabel: 'Renewable share', stops: ['#7a5a3a', '#b8a53a', '#3fbf7f'], fixed: [0, 100] },
-  net: { label: 'Net imports', hourLabel: 'Net imports', stops: ['#ff6b81', '#8a8fa3', '#3ddc97'], diverging: true },
+  price: { label: 'Average price', hourLabel: 'Price', stops: ['#00e5ff', '#3d7bff', '#b14dff', '#ff2bd6', '#ffb020'] },
+  renew: { label: 'Renewable share', hourLabel: 'Renewable share', stops: ['#ff5c39', '#ffd23f', '#3dffa8', '#00f0ff'], fixed: [0, 100] },
+  net: { label: 'Net imports', hourLabel: 'Net imports', stops: ['#ff2b74', '#ff7ab0', '#5a6178', '#5cf2ff', '#00ffa3'], diverging: true },
 };
 const hexRgb = h => [1, 3, 5].map(k => parseInt(h.slice(k, k + 2), 16) / 255);
 function rampColor(stops, t) {
@@ -118,6 +118,27 @@ function choroValue(R, metric, P, i) {
   }
   const c = col('netflow:total'); if (!c) return NaN;
   return P ? (/Wh$/.test(c.unit) ? sum(c.values) : mean(c.values)) : c.values[i];
+}
+
+// glowing, pulsing border of a coloured zone (one material per zone: its colour and rhythm)
+function choroGlowMat(THREE) {
+  return new THREE.ShaderMaterial({
+    uniforms: { uColor: { value: new THREE.Color() }, uT: { value: 0 }, uSpeed: { value: 2 }, uPhase: { value: 0 }, uNight: { value: 1 }, uLen: { value: 10 } },
+    vertexShader: `varying vec2 vUv;
+      void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `uniform vec3 uColor; uniform float uT; uniform float uSpeed; uniform float uPhase; uniform float uNight; uniform float uLen; varying vec2 vUv;
+      void main() {
+        float k = abs(vUv.y - 0.5) * 2.0;
+        float core = exp(-k * k * 22.0); float halo = exp(-k * k * 2.6);
+        float pulse = 0.55 + 0.45 * sin(uT * uSpeed + uPhase);
+        float scan = pow(fract(vUv.x / uLen - uT * 0.12 - uPhase * 0.16), 24.0);
+        vec3 c = mix(uColor, vec3(1.0), core * 0.35 * uNight + scan * 0.6);
+        float a = (core * (0.65 + 0.35 * pulse) + halo * (0.12 + 0.38 * pulse) + scan * 0.8 * core) * mix(0.75, 1.0, uNight);
+        gl_FragColor = vec4(c, a);
+        #include <colorspace_fragment>
+      }`,
+    transparent: true, depthWrite: false,
+  });
 }
 
 const REGION = (() => { try { return new Intl.DisplayNames(['en'], { type: 'region' }); } catch { return null; } })();
@@ -289,12 +310,15 @@ export class PowerMap {
       const pv = partVal.get(m.userData.part);
       if (!pv) { m.material = m.userData.baseMat; continue; }
       const mat = m.userData.choroMat ??= fadeAtEdges(new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0.1 }));
-      const [r, g, b] = rampColor(S.stops, (pv.v - lo) / (hi - lo));
+      const tv = (pv.v - lo) / (hi - lo);
+      const [r, g, b] = rampColor(S.stops, tv);
       const c = new THREE.Color().setRGB(r, g, b, THREE.SRGBColorSpace);
-      mat.color.copy(land).lerp(c, night ? 0.6 : 0.72);
-      mat.emissive.copy(c).multiplyScalar(night ? 0.14 : 0);
+      mat.color.copy(land).lerp(c, night ? 0.2 : 0.5);
+      mat.emissive.copy(c);
+      m.userData.choroPulse = { c, speed: 1.1 + 2.2 * Math.abs(S.diverging ? 2 * tv - 1 : tv), phase: (m.userData.part.length * 1.7) % 6.28 };
       m.material = mat;
     }
+    this.updateChoroGlow(partVal, S, lo, hi, night);
     // legend
     const box = this.host.querySelector('.map-choro'); if (!box) return;
     box.hidden = false;
@@ -305,6 +329,49 @@ export class PowerMap {
     const nz = new Set([...partVal.values()].map(o => o.z)).size;
     box.querySelector('.mc-note').textContent = `${nz} zone${nz === 1 ? '' : 's'} with data${this.choroNote ? ' · ' + this.choroNote : ''} · grey: no data`;
     this.dirty = true;
+  }
+
+  /** Neon borders round every coloured zone: they glow and pulse, faster where the value is more extreme. */
+  updateChoroGlow(partVal, S, lo, hi, night) {
+    const G = this.choroGlow ??= { group: new THREE.Group(), parts: new Map() };
+    if (!G.group.parent) this.world.add(G.group);
+    const V = THREE.Vector3;
+    for (const [part, e] of G.parts) if (!partVal.has(part)) e.group.visible = false;
+    for (const [part, pv] of partVal) {
+      let e = G.parts.get(part);
+      if (!e) {
+        const feat = this.features.get(part); if (!feat) continue;
+        const mat = choroGlowMat(THREE);
+        const group = new THREE.Group();
+        for (const poly of polygonsOf(feat.geometry)) {
+          const ring = poly[0]; if (ring.length < 4) continue;
+          const pts = ring.map(p => { const q = this.proj(p); return new V(q[0], q[1], BASE_H + 0.015); });
+          const band = new THREE.Mesh(stripAlong(pts, this.u * (night ? 0.5 : 0.24), true), mat);
+          band.renderOrder = 15; group.add(band);
+        }
+        e = { group, mat }; G.parts.set(part, e); G.group.add(group);
+      }
+      const tv = (pv.v - lo) / (hi - lo);
+      const [r, g, b] = rampColor(S.stops, tv);
+      const U = e.mat.uniforms;
+      U.uColor.value.setRGB(r, g, b, THREE.SRGBColorSpace);
+      U.uSpeed.value = 1.1 + 2.2 * Math.abs(S.diverging ? 2 * tv - 1 : tv);
+      U.uPhase.value = (part.length * 1.7) % 6.28;
+      U.uNight.value = night ? 1 : 0;
+      U.uLen.value = this.u * 14;
+      e.mat.blending = night ? THREE.AdditiveBlending : THREE.NormalBlending;
+      e.group.visible = true;
+    }
+  }
+  tickChoro(t) {
+    const G = this.choroGlow; if (!G) return;
+    for (const e of G.parts.values()) if (e.group.visible) e.mat.uniforms.uT.value = t;
+    const night = THEME.map.bloom > 0;
+    for (const m of this.pickables ?? []) {
+      const P = m.userData.choroPulse; if (!P || m.material !== m.userData.choroMat) continue;
+      const pulse = 0.5 + 0.5 * Math.sin(t * P.speed + P.phase);
+      m.material.emissiveIntensity = night ? 0.05 + 0.13 * pulse : 0.03 + 0.05 * pulse;
+    }
   }
 
   // ---------- hover: the country under the mouse lights up, a spark runs along its border ----------
@@ -932,6 +999,7 @@ export class PowerMap {
       if (h.star) h.star.material.opacity = 0.85 + 0.15 * Math.sin(t * 1.7);
     }
     this.tickHover(t);
+    this.tickChoro(t);
     for (const r of this.pulses ?? []) {
       const ph = (t * 0.28 + r.userData.k / 3) % 1;
       r.scale.setScalar(this.u * (2 + 9 * ph));
@@ -996,6 +1064,7 @@ export class PowerMap {
     this.arcs = [];
     this.pulses = [];
     this.hub = null;
+    this.choroGlow = null;
     this.viz = null;
     this.layers = [];
   }

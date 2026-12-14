@@ -494,7 +494,9 @@ img.flag { width: 16px; height: 12px; border-radius: 2px; object-fit: cover; fle
 .map-choro .mc-tabs button[aria-pressed="true"] { background: var(--accent); color: #fff; }
 .map-choro .mc-title { font-weight: 600; font-size: 12px; }
 .map-choro .mc-scale { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 8px; font-variant-numeric: tabular-nums; color: var(--text-secondary); }
-.map-choro .mc-bar { display: block; height: 6px; border-radius: 3px; }
+.map-choro .mc-bar { display: block; height: 6px; border-radius: 3px; box-shadow: 0 0 12px rgba(120, 160, 255, .45); animation: mcPulse 2.4s ease-in-out infinite; }
+@keyframes mcPulse { 50% { filter: brightness(1.25) saturate(1.2); box-shadow: 0 0 18px rgba(160, 120, 255, .6); } }
+@media (prefers-reduced-motion: reduce) { .map-choro .mc-bar { animation: none; } }
 .map-choro .mc-note { color: var(--text-muted); font-size: 10.5px; }
 .map-tip em { font-style: normal; font-size: 11.5px; } .map-tip em b { font-weight: 600; } .map-tip em small { color: var(--text-muted); }
 .map-tip { position: absolute; left: 0; top: 0; z-index: 5; pointer-events: none; display: flex; flex-direction: column; gap: 1px; padding: 6px 10px; border-radius: 9px;
