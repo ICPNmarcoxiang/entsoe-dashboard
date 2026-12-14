@@ -151,6 +151,22 @@ function initSidebar() {
     if (v === 'lastYear' || v === '12m' || v === 'ytd') { if (state.res === '15min' || state.res === 'hour') state.res = 'day'; }
     changed(true);
   }; });
+  // the mouse wheel scrolls the page, also over charts (ECharts would swallow it); Ctrl + wheel still zooms
+  document.addEventListener('wheel', e => {
+    if (!e.ctrlKey && e.target.closest?.('[_echarts_instance_]')) e.stopPropagation();
+  }, { capture: true, passive: true });
+  // desktop: fold the side panel away (remembered)
+  const setCollapsed = on => {
+    document.body.classList.toggle('sidebar-collapsed', on);
+    $('sidebarCollapse').setAttribute('aria-expanded', String(!on));
+    $('sidebarCollapse').title = on ? 'Show the side panel' : 'Hide the side panel';
+    localStorage.setItem('entsoe-sidebar-collapsed', on ? '1' : '');
+  };
+  setCollapsed(localStorage.getItem('entsoe-sidebar-collapsed') === '1');
+  $('sidebarCollapse').onclick = () => {
+    setCollapsed(!document.body.classList.contains('sidebar-collapsed'));
+    setTimeout(() => window.dispatchEvent(new Event('resize')), 260); // charts take the new width
+  };
   $('sidebarToggle').onclick = () => {
     const open = !document.body.classList.contains('sidebar-open');
     document.body.classList.toggle('sidebar-open', open);

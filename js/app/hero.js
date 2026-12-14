@@ -151,6 +151,7 @@ export function renderHero(host, frame, R, tz) {
 
   host.hidden = !tiles.length;
   const head = range ? `<div class="hero-period"><span class="lbl">Reference period</span><b>${esc(range)}</b><span>${days} day${days > 1 ? 's' : ''} · ${esc(tz === 'UTC' ? 'UTC' : 'time zone ' + tz.replace(/_/g, ' '))} · all figures below refer to this period</span></div>` : '';
+  host.style.setProperty('--tiles', tiles.length);
   host.innerHTML = head + tiles.join('');
   host.querySelectorAll('.help:not([tabindex])').forEach(h => { h.tabIndex = 0; h.setAttribute('role', 'note'); h.setAttribute('aria-label', h.dataset.help); });
 }
