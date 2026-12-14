@@ -1,1 +1,1 @@
-{"type":"module","private":true,"name":"entsoe-dashboard","scripts":{"test":"node tests/run.mjs","snapshot":"node scripts/snapshot.mjs"}}
+{"type": "module", "private": true, "name": "entsoe-dashboard", "scripts": {"test": "node tests/run.mjs", "snapshot": "node scripts/snapshot.mjs", "start": "node scripts/local-relay.mjs"}}

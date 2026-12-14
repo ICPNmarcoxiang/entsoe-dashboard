@@ -1,0 +1,112 @@
+// Glass panels laid over the 3D map. They show the same hour as the map and the charts:
+// production by source, production vs consumption, and the exchanges with the neighbours.
+import { fmtNum, esc } from './format.js';
+import { flagImg } from './flags.js';
+
+const RENEWABLE = new Set(['Bio', 'Other RES', 'Hydro', 'Wind', 'Solar']);
+const FOSSIL = new Set(['Coal', 'Gas', 'Oil', 'Other fossil']);
+
+/** MWh-like values in a readable unit (keeps MW/GW style units as they are). */
+function qty(v, unit) {
+  if (v === null || v === undefined || Number.isNaN(v)) return '–';
+  const a = Math.abs(v);
+  if (unit === 'MWh' || unit === 'MW') {
+    const big = unit === 'MWh' ? 'GWh' : 'GW';
+    if (a >= 10000) return `${fmtNum(v / 1000, 1)}<small>${big}</small>`;
+  }
+  return `${fmtNum(v, 0)}<small>${esc(unit)}</small>`;
+}
+
+const arc = (cx, cy, r, a0, a1) => {
+  const p = a => [cx + r * Math.cos(a), cy + r * Math.sin(a)];
+  const [x0, y0] = p(a0); const [x1, y1] = p(a1);
+  return `M${x0.toFixed(1)} ${y0.toFixed(1)} A${r} ${r} 0 ${Math.abs(a1 - a0) > Math.PI ? 1 : 0} 1 ${x1.toFixed(1)} ${y1.toFixed(1)}`;
+};
+
+function gauge(prod, cons) {
+  // left half: production, right half: consumption, both relative to the larger of the two
+  const max = Math.max(prod || 0, cons || 0) || 1;
+  const fp = (prod || 0) / max; const fc = (cons || 0) / max;
+  const cx = 100; const cy = 96; const r = 78; const gap = 0.05;
+  const L0 = Math.PI; const L1 = Math.PI * 1.5 - gap; // left quarter-arc ends just before the top
+  const R0 = Math.PI * 1.5 + gap; const R1 = Math.PI * 2;
+  return `<svg viewBox="0 0 200 104" class="hud-gauge" aria-hidden="true">
+    <defs>
+      <linearGradient id="gProd" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#f5a524" stop-opacity=".35"/><stop offset="1" stop-color="#ffd166"/></linearGradient>
+      <linearGradient id="gCons" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5fe3ff"/><stop offset="1" stop-color="#3d63ff" stop-opacity=".5"/></linearGradient>
+    </defs>
+    <path d="${arc(cx, cy, r, L0, L1)}" class="trk"/><path d="${arc(cx, cy, r, R0, R1)}" class="trk"/>
+    ${fp > 0.003 ? `<path d="${arc(cx, cy, r, L0, L0 + (L1 - L0) * fp)}" stroke="url(#gProd)" class="val"/>` : ''}
+    ${fc > 0.003 ? `<path d="${arc(cx, cy, r, R1 - (R1 - R0) * fc, R1)}" stroke="url(#gCons)" class="val"/>` : ''}
+    <line x1="${cx}" y1="${cy - r - 8}" x2="${cx}" y2="${cy - r + 8}" class="tick"/>
+  </svg>`;
+}
+
+/**
+ * @param host  .map-hud element
+ * @param d     { layers:[{name,color,v}], unit, load, loadUnit, price, priceUnit, net, flows:[{nb,color,v,unit}] }
+ */
+export function renderHud(host, d) {
+  if (!host) return;
+  const gen = d.layers.filter(L => L.name !== 'Net imports');
+  const total = gen.reduce((s, L) => s + (L.v > 0 ? L.v : 0), 0);
+  const ren = gen.filter(L => RENEWABLE.has(L.name)).reduce((s, L) => s + L.v, 0);
+  const fos = gen.filter(L => FOSSIL.has(L.name)).reduce((s, L) => s + L.v, 0);
+  const pct = x => (total > 0 ? Math.round((x / total) * 100) : 0);
+  const shown = gen.filter(L => L.v > 0).sort((a, b) => b.v - a.v).slice(0, 5);
+  const vmax = Math.max(1e-9, ...shown.map(L => L.v));
+
+  const panels = [];
+  if (gen.length) {
+    panels.push(`<section class="hud-card hud-mix">
+      <h5>Production by source</h5>
+      <div class="hud-split">
+        <div class="ren"><span class="lbl">Renewable</span><b>${qty(ren, d.unit)}</b><em>${pct(ren)}%</em></div>
+        <div class="fos"><span class="lbl">Fossil</span><b>${qty(fos, d.unit)}</b><em>${pct(fos)}%</em></div>
+      </div>
+      <div class="hud-bars">${shown.map(L => `
+        <div class="hud-bar" style="--c:${L.color}">
+          <div class="col"><i style="height:${Math.max(6, (L.v / vmax) * 100).toFixed(0)}%"></i></div>
+          <span class="nm">${esc(L.name)}</span><span class="v">${qty(L.v, d.unit)}</span>
+        </div>`).join('')}
+      </div>
+    </section>`);
+  }
+
+  if (total > 0 || d.load > 0) {
+    const ratio = d.load > 0 && total > 0 ? total / d.load : null;
+    panels.push(`<section class="hud-card hud-balance">
+      <h5>Production vs consumption</h5>
+      <div class="hud-gwrap">
+        ${gauge(total, d.load)}
+        <div class="hud-gvals">
+          <div class="p"><b>${qty(total, d.unit)}</b><span>Production</span></div>
+          <div class="c"><b>${qty(d.load, d.loadUnit || d.unit)}</b><span>Consumption</span></div>
+        </div>
+        ${ratio ? `<div class="hud-ratio">${ratio >= 1 ? 'produces' : 'covers'} <b>${Math.round(ratio * 100)}%</b> of its demand</div>` : ''}
+      </div>
+      <div class="hud-foot">
+        <div><b>${d.price === null || Number.isNaN(d.price) ? '–' : fmtNum(d.price, 0) + `<small>${esc(d.priceUnit)}</small>`}</b><span>Price</span></div>
+        <div class="${d.net >= 0 ? 'pos' : 'neg'}"><b>${Number.isNaN(d.net) || d.net === null ? '–' : (d.net >= 0 ? '+' : '−') + qty(Math.abs(d.net), d.unit)}</b><span>${d.net >= 0 ? 'Net imports' : 'Net exports'}</span></div>
+      </div>
+    </section>`);
+  }
+
+  const flows = d.flows.filter(f => !Number.isNaN(f.v));
+  if (flows.length) {
+    const fmax = Math.max(1e-9, ...flows.map(f => Math.abs(f.v)));
+    panels.push(`<section class="hud-card hud-flows">
+      <h5>Exchanges with neighbours</h5>
+      <div class="hud-legend"><span class="neg">◀ export</span><span class="pos">import ▶</span></div>
+      ${flows.sort((a, b) => Math.abs(b.v) - Math.abs(a.v)).slice(0, 6).map(f => {
+        const w = (Math.abs(f.v) / fmax) * 50;
+        return `<div class="hud-flow" style="--c:${f.color}">
+          <span class="nb"><i></i>${flagImg(f.nb)}${esc(f.nb.replace('_', '-'))}</span>
+          <span class="track"><i class="${f.v >= 0 ? 'pos' : 'neg'}" style="${f.v >= 0 ? 'left:50%' : `left:${(50 - w).toFixed(1)}%`};width:${w.toFixed(1)}%"></i></span>
+          <span class="v ${f.v >= 0 ? 'pos' : 'neg'}">${qty(Math.abs(f.v), f.unit)}</span>
+        </div>`;
+      }).join('')}
+    </section>`);
+  }
+  host.innerHTML = panels.join('');
+}

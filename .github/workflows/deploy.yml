@@ -5,7 +5,8 @@ on:
     branches: [main]
     paths-ignore: ['worker/**', '.github/workflows/deploy-worker.yml']
   schedule:
-    - cron: '17 5 * * *'   # daily 05:17 UTC
+    - cron: '17 5 * * *'      # daily 05:17 UTC: full download and backfill
+    - cron: '47 */2 * * *'    # every 2 hours: last 3 days only (near-live data, no relay needed)
   workflow_dispatch:
     inputs:
       fetch:
@@ -64,6 +65,8 @@ jobs:
         env:
           ENTSOE_API_KEY: ${{ secrets.ENTSOE_API_KEY }}
           SNAPSHOT_PASSPHRASE: ${{ secrets.SNAPSHOT_PASSPHRASE }}
+          SNAPSHOT_RECENT: ${{ github.event.schedule == '47 */2 * * *' && '1' || '' }}
+          SNAPSHOT_MINUTES: ${{ github.event.schedule == '47 */2 * * *' && '10' || '' }}
         run: node scripts/snapshot.mjs
 
       - name: Save snapshot data (orphan branch, no history growth)

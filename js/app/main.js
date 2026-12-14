@@ -6,6 +6,7 @@ import { PANELS, buildPanel, setPinned, isCompact, baseOption } from './charts.j
 import { renderHero } from './hero.js';
 import { PowerMap } from './map3d.js';
 import { THEME, initTheme, setTheme } from './theme.js';
+import { flagImg } from './flags.js';
 import { Snapshot, loadSettings, makeLoader } from './sources.js';
 import { esc, el, download } from './format.js';
 import * as views from './views.js';
@@ -188,12 +189,42 @@ function presetRange(v) {
 const fmtDay = s => new Date(s + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 
 // Small "?" bubbles: make them reachable by keyboard and tap.
+// One floating tooltip for every "?" bubble: never clipped by cards, never wider than the screen,
+// and on touch screens a tap opens/closes it.
+function initHelpTips() {
+  const tip = document.createElement('div');
+  tip.className = 'help-tip'; tip.id = 'helpTip'; tip.setAttribute('role', 'tooltip');
+  document.body.appendChild(tip);
+  let cur = null;
+  const show = h => {
+    cur = h;
+    tip.textContent = h.dataset.help;
+    tip.classList.add('on');
+    const r = h.getBoundingClientRect();
+    const w = Math.min(280, window.innerWidth - 16);
+    tip.style.width = w + 'px';
+    const left = Math.min(Math.max(8, r.left + r.width / 2 - w / 2), window.innerWidth - w - 8);
+    const below = r.bottom + 8 + tip.offsetHeight < window.innerHeight;
+    tip.style.left = left + 'px';
+    tip.style.top = (below ? r.bottom + 8 : r.top - 8 - tip.offsetHeight) + 'px';
+  };
+  const hide = () => { cur = null; tip.classList.remove('on'); };
+  const target = e => e.target.closest?.('.help[data-help]');
+  document.addEventListener('pointerover', e => { if (e.pointerType === 'mouse') { const h = target(e); if (h) show(h); } });
+  document.addEventListener('pointerout', e => { if (e.pointerType === 'mouse' && target(e)) hide(); });
+  document.addEventListener('focusin', e => { const h = target(e); if (h) show(h); });
+  document.addEventListener('focusout', e => { if (target(e)) hide(); });
+  document.addEventListener('click', e => { const h = target(e); if (h) { e.preventDefault(); if (cur === h) hide(); else show(h); } else if (cur) hide(); });
+  window.addEventListener('scroll', hide, { passive: true });
+}
+
 function initHelp(root = document) {
   root.querySelectorAll('.help:not([tabindex])').forEach(h => { h.tabIndex = 0; h.setAttribute('role', 'note'); h.setAttribute('aria-label', h.dataset.help); });
 }
 
 function syncSidebar() {
   $('zone').value = state.zone;
+  $('zoneFlag').innerHTML = flagImg(state.zone);
   $('from').value = state.from;
   $('to').value = state.to;
   $('tz').value = state.tz;
@@ -378,6 +409,8 @@ function renderExplorer() {
       const v = e.axesInfo?.find(a => a.axisDim === 'x')?.value;
       if (v !== undefined && pinnedAt === null) app.map?.setTime(v);
     });
+    chart.on('dataZoom', () => markMapHour());
+    chart.on('finished', () => { if (!chart.__markedOnce) { chart.__markedOnce = true; markMapHour(); } });
   }
 }
 
@@ -389,6 +422,8 @@ function renderMap(frame, R, opts) {
     app.map = new PowerMap(box, {
       onSelectZone: key => { state.zone = key; changed(true); },
       onTimeChange: t => showTimeInCharts(t),
+      onIndex: t => markMapHour(t),
+      onPlay: () => { if (pinnedAt !== null) unpin(); }, // playing moves the hour: a pinned hour would disagree
     });
     app.map.ready.catch(() => { box.hidden = true; app.map = null; });
   }
@@ -410,7 +445,8 @@ function renderMap(frame, R, opts) {
 function buildStrip(R, id) {
   const col = R.cols[id];
   const opt = baseOption(R, { unit: col.unit, legend: false });
-  opt.grid.top = 14; opt.grid.bottom = 20;
+  opt.grid.top = 18; opt.grid.bottom = 20;
+  opt.title = { text: `${col.label} · ${col.unit.replace('EUR', '€')}`, left: opt.grid.left, top: 0, textStyle: { fontSize: 10.5, fontWeight: 500, color: THEME.muted } };
   opt.yAxis.splitNumber = 2; opt.yAxis.scale = true;
   opt.yAxis.name = '';
   const color = id.startsWith('price') ? THEME.price : id === 'load' ? THEME.secondary : '#4f8dff';
@@ -419,6 +455,34 @@ function buildStrip(R, id) {
     areaStyle: { origin: 'start', color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [{ offset: 0, color: color + '55' }, { offset: 1, color: color + '00' }]) } }];
   opt.tooltip.formatter = ps => `${fmtLocal(ps[0].value[0], R.res)} · <b>${col.label}</b> ${ps[0].value[1] === null ? '–' : ps[0].value[1].toFixed(1)} ${col.unit}`;
   return opt;
+}
+
+// The hour shown on the map is always marked on the strip and on every chart (one shared hour).
+let mapHourRaf = 0;
+function markMapHour(t) {
+  if (t !== undefined) app.mapHour = t;
+  if (mapHourRaf) return;
+  mapHourRaf = requestAnimationFrame(() => {
+    mapHourRaf = 0;
+    const t0 = app.mapHour;
+    if (t0 === undefined || t0 === null) return;
+    for (const c of app.charts) {
+      if (c.isDisposed?.()) continue;
+      let rect = null; let x = NaN;
+      try {
+        rect = c.getModel().getComponent('grid', 0)?.coordinateSystem?.getRect();
+        x = c.convertToPixel({ xAxisIndex: 0 }, t0 + 1);
+      } catch { /* chart without a time axis */ }
+      const show = rect && Number.isFinite(x) && x >= rect.x - 0.5 && x <= rect.x + rect.width + 0.5;
+      c.setOption({ graphic: [{
+        id: 'maphour', type: 'group', silent: true, z: 60, invisible: !show,
+        children: show ? [
+          { type: 'line', shape: { x1: x, y1: rect.y, x2: x, y2: rect.y + rect.height }, style: { stroke: THEME.accent, lineWidth: 1.5, opacity: 0.85 } },
+          { type: 'circle', shape: { cx: x, cy: rect.y, r: 3.5 }, style: { fill: THEME.accent, shadowBlur: 8, shadowColor: THEME.accent } },
+        ] : [],
+      }] });
+    }
+  });
 }
 
 // While the map plays, move the cursor of every chart to the same hour.
@@ -477,6 +541,7 @@ function pin(t, R) {
     setPinLine(c, t);
   }
   showPinned();
+  app.map?.stop(); // a pinned hour stops playback, so map and charts keep agreeing
   app.map?.setTime(t);
   showPinNote(fmtLocal(t, R.res));
 }
@@ -500,7 +565,7 @@ function showPinNote(label) {
   }
   n.innerHTML = label
     ? `📌 Pinned at <b>${esc(label)}</b>: values shown in every panel. Click any chart to follow the pointer again.`
-    : 'Hover to read values · click a chart to pin that hour in all panels · drag to zoom';
+    : (matchMedia('(pointer: coarse)').matches ? 'Tap a chart to read values and pin that hour in all panels' : 'Hover to read values · click a chart to pin that hour in all panels · drag to zoom');
 }
 
 function panelCsv(title, R, ids) {
@@ -523,8 +588,10 @@ export function csvCell(v) {
 function initTabs() {
   document.querySelectorAll('#tabs button').forEach(b => {
     b.onclick = () => {
+      const changedTab = state.tab !== b.dataset.tab;
       state.tab = b.dataset.tab;
       syncSidebar(); writeHash();
+      if (changedTab) window.scrollTo({ top: 0 });
       const needMore = app.frame && neededDatasets().some(d => !app.frame.loaded?.includes(d));
       if (needMore && state.tab !== 'settings' && state.tab !== 'download') loadExplorer(false); else renderCurrent();
     };
@@ -536,7 +603,7 @@ let wasCompact = isCompact();
 window.addEventListener('resize', () => {
   const now = isCompact();
   if (now !== wasCompact) { wasCompact = now; renderCurrent(); return; }
-  app.charts.forEach(c => c.resize()); views.resize();
+  app.charts.forEach(c => c.resize()); views.resize(); markMapHour();
 });
 
 function initThemeToggle() {
@@ -552,6 +619,7 @@ function initThemeToggle() {
 async function boot() {
   initTheme();
   initThemeToggle();
+  initHelpTips();
   readHash();
   initSidebar();
   initPanels();

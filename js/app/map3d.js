@@ -7,6 +7,8 @@ import { fmtLocal } from '../core/time.js';
 import { borderLayout } from './charts.js';
 import { fmtNum, esc } from './format.js';
 import { THEME } from './theme.js';
+import { renderHud } from './maphud.js';
+import { flagImg } from './flags.js';
 
 // Bidding zones made of several shapes in geo/zones.geojson.
 const COMPOSITE = {
@@ -20,15 +22,65 @@ const COMPOSITE = {
 };
 const partsOf = key => COMPOSITE[key] ?? [key];
 
-const BASE_H = 0.35;
+const BASE_H = 0.05; // land is a thin flat plate
 
 let THREE = null;
 let OrbitControls = null;
+let FX = null; // post-processing (bloom)
 async function loadThree() {
   if (THREE) return;
   THREE = await import('three');
-  ({ OrbitControls } = await import('three/addons/controls/OrbitControls.js'));
+  const [oc, ec, rp, ub, op] = await Promise.all([
+    import('three/addons/controls/OrbitControls.js'),
+    import('three/addons/postprocessing/EffectComposer.js'),
+    import('three/addons/postprocessing/RenderPass.js'),
+    import('three/addons/postprocessing/UnrealBloomPass.js'),
+    import('three/addons/postprocessing/OutputPass.js'),
+  ]);
+  OrbitControls = oc.OrbitControls;
+  FX = { ...ec, ...rp, ...ub, ...op };
 }
+
+// Dot-matrix land: points on a global lon/lat grid that fall inside the shapes (scanline fill).
+const DOT_LAT = 0.2;
+const DOT_LON = 0.3;
+const dotCache = new Map();
+function dotsOf(key, geometry) {
+  if (dotCache.has(key)) return dotCache.get(key);
+  const out = [];
+  for (const poly of polygonsOf(geometry)) {
+    let lo = Infinity; let hi = -Infinity;
+    for (const [, y] of poly[0]) { lo = Math.min(lo, y); hi = Math.max(hi, y); }
+    for (let lat = Math.ceil(lo / DOT_LAT) * DOT_LAT; lat <= hi; lat += DOT_LAT) {
+      const xs = [];
+      for (const ring of poly) {
+        for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+          const [x1, y1] = ring[j]; const [x2, y2] = ring[i];
+          if ((y1 <= lat) !== (y2 <= lat)) xs.push(x1 + ((lat - y1) * (x2 - x1)) / (y2 - y1));
+        }
+      }
+      xs.sort((a, b) => a - b);
+      for (let k = 0; k + 1 < xs.length; k += 2) {
+        for (let lon = Math.ceil(xs[k] / DOT_LON) * DOT_LON; lon <= xs[k + 1]; lon += DOT_LON) out.push(lon, lat);
+      }
+    }
+  }
+  dotCache.set(key, out);
+  return out;
+}
+
+function radialTexture(inner, outer, size = 512) {
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const g = c.getContext('2d');
+  const grad = g.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  grad.addColorStop(0, inner); grad.addColorStop(1, outer);
+  g.fillStyle = grad; g.fillRect(0, 0, size, size);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+const hex = n => '#' + n.toString(16).padStart(6, '0');
 
 let geoPromise = null;
 function loadGeo() {
@@ -56,9 +108,11 @@ function ringCentroid(ring) {
 const polygonsOf = g => (!g ? [] : g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : []);
 
 export class PowerMap {
-  constructor(host, { onSelectZone, onTimeChange } = {}) {
+  constructor(host, { onSelectZone, onTimeChange, onIndex, onPlay } = {}) {
     this.host = host;
     this.onSelectZone = onSelectZone;
+    this.onIndex = onIndex; // every time the shown hour changes (charts draw a marker there)
+    this.onPlay = onPlay;
     this.onTimeChange = onTimeChange; // called while playing, so the charts follow the map
     this.ready = this.init();
     this.i = 0;
@@ -78,6 +132,7 @@ export class PowerMap {
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     canvasBox.appendChild(renderer.domElement);
     this.renderer = renderer;
+    this.dotTex = radialTexture('rgba(255,255,255,1)', 'rgba(255,255,255,0)', 64);
 
     const scene = new THREE.Scene();
     this.scene = scene;
@@ -97,9 +152,20 @@ export class PowerMap {
 
     this.controls = new OrbitControls(camera, renderer.domElement);
     Object.assign(this.controls, { enableDamping: true, dampingFactor: 0.08, maxPolarAngle: 1.2, rotateSpeed: 0.6, zoomSpeed: 0.8 });
+    this.controls.addEventListener('change', () => { this.dirty = true; this.lastMove = performance.now(); });
+    this.reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    // phones and tablets: no bloom pass (battery, heat); the night look stays
+    this.lite = matchMedia('(pointer: coarse)').matches || Math.min(screen.width, screen.height) < 700;
 
     this.world = new THREE.Group();
     scene.add(this.world);
+
+    // glow: render → bloom → output (colour space)
+    this.composer = new FX.EffectComposer(renderer);
+    this.composer.addPass(new FX.RenderPass(scene, camera));
+    this.bloom = new FX.UnrealBloomPass(new THREE.Vector2(512, 512), 0.65, 0.22, 0.78);
+    this.composer.addPass(this.bloom);
+    this.composer.addPass(new FX.OutputPass());
     this.labels = this.host.querySelector('.map-labels');
 
     // click a neighbour to open it
@@ -140,6 +206,9 @@ export class PowerMap {
     const w = this.canvasBox.clientWidth; const h = this.canvasBox.clientHeight;
     if (!w || !h) return;
     this.renderer.setSize(w, h, false);
+    this.composer.setPixelRatio(Math.min(this.renderer.getPixelRatio(), 1.25)); // bloom is costly at full retina
+    this.dirty = true;
+    this.composer.setSize(w, h);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
   }
@@ -173,17 +242,38 @@ export class PowerMap {
     ]);
     const neighbourParts = new Set([...neighbourKeys].flatMap(partsOf));
 
-    // land: every shape, zone parts and neighbours tinted
-    this.pickables = [];
+    this.frameCamera(members, neighbourParts);
+    const zc = this.proj(c);
     const M = THEME.map; // colours follow the dark/light theme
+    const night = M.bloom > 0;
+    const glow = night ? THREE.AdditiveBlending : THREE.NormalBlending;
+    const u = this.u; // size unit, proportional to the view
+    this.scene.background = new THREE.Color(M.bg);
     this.hemi.color.setHex(M.sky); this.hemi.groundColor.setHex(M.ground); this.hemi.intensity = M.hemi;
     this.sun.intensity = M.sun;
-    const landMat = new THREE.MeshStandardMaterial({ color: M.land, roughness: 0.95 });
-    const nbMat = new THREE.MeshStandardMaterial({ color: M.neighbour, roughness: 0.9 });
-    const plateMat = new THREE.MeshStandardMaterial({ color: M.plate, roughness: 0.6, emissive: M.plate, emissiveIntensity: 0.25 });
-    const edgeMat = new THREE.LineBasicMaterial({ color: M.edge, transparent: true, opacity: 0.9 });
-    const nbEdgeMat = new THREE.LineBasicMaterial({ color: M.nbEdge });
+
+    // ground: radial glow under the zone + fine grid, fading into the fog
+    const G = this.span * 16;
+    this.groundTex?.dispose();
+    this.groundTex = radialTexture(hex(M.glowIn), hex(M.bg));
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(G, G), new THREE.MeshBasicMaterial({ map: this.groundTex }));
+    ground.position.set(this.viewCenter.x, this.viewCenter.y, -0.02);
+    this.world.add(ground);
+    const grid = new THREE.GridHelper(G, Math.round(G), M.grid, M.grid);
+    grid.rotation.x = Math.PI / 2;
+    grid.position.set(this.viewCenter.x, this.viewCenter.y, -0.01);
+    Object.assign(grid.material, { transparent: true, opacity: night ? 0.35 : 0.6, depthWrite: false });
+    this.world.add(grid);
+
+    // land: solid slabs; the zone is a lit plate
+    this.pickables = [];
+    const landMat = new THREE.MeshStandardMaterial({ color: M.land, roughness: 0.85, metalness: 0.1 });
+    const nbMat = new THREE.MeshStandardMaterial({ color: M.neighbour, roughness: 0.8, metalness: 0.1 });
+    const plateMat = new THREE.MeshStandardMaterial({ color: M.plate, roughness: 0.5, emissive: M.plate, emissiveIntensity: night ? 0.35 : 0.2 });
     const keyOfPart = part => [...neighbourKeys].find(n => partsOf(n).includes(part)) ?? part;
+    const seg = { edge: [], nb: [], zone: [], top: [] };
+    const dots = []; const dotCol = [];
+    const cDot = new THREE.Color(M.dot); const cNb = new THREE.Color(M.dotNb); const cZone = new THREE.Color(M.dotZone);
     for (const [key, f] of this.features) {
       const isMember = members.includes(key);
       const isNb = neighbourParts.has(key);
@@ -194,60 +284,164 @@ export class PowerMap {
       mesh.userData.key = isMember ? this.area : keyOfPart(key);
       this.world.add(mesh);
       this.pickables.push(mesh);
-      for (const line of this.outlines(f.geometry, BASE_H + 0.01)) this.world.add(new THREE.Line(line, isNb || isMember ? nbEdgeMat : edgeMat));
+      this.segments(f.geometry, BASE_H + 0.012, isMember ? seg.zone : isNb ? seg.nb : seg.edge);
+      const d = dotsOf(key, f.geometry);
+      const col = isMember ? cZone : isNb ? cNb : cDot;
+      for (let k = 0; k < d.length; k += 2) {
+        const [x, y] = this.proj([d[k], d[k + 1]]);
+        dots.push(x, y, BASE_H + 0.015);
+        dotCol.push(col.r, col.g, col.b);
+      }
     }
+    const lines = (arr, color, opacity) => {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
+      const l = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color, transparent: true, opacity, blending: glow, depthWrite: false }));
+      this.world.add(l);
+      return l;
+    };
+    lines(seg.edge, M.edge, night ? 0.9 : 1);
+    lines(seg.nb, M.nbEdge, 1);
+    lines(seg.zone, M.zoneEdge, 1);
+    const dg = new THREE.BufferGeometry();
+    dg.setAttribute('position', new THREE.Float32BufferAttribute(dots, 3));
+    dg.setAttribute('color', new THREE.Float32BufferAttribute(dotCol, 3));
+    const fovT = Math.tan((this.camera.fov * Math.PI) / 360);
+    this.world.add(new THREE.Points(dg, new THREE.PointsMaterial({
+      size: (DOT_LAT * 0.5) / fovT, map: this.dotTex, vertexColors: true, transparent: true,
+      opacity: night ? 0.95 : 0.9, depthWrite: false, blending: glow, alphaTest: 0.02,
+    })));
 
-    // the zone column: one mesh per fuel group, sharing the zone's shape (depth 1, scaled in z)
-    const zoneShapes = members.flatMap(m => this.shapesOf(this.features.get(m).geometry));
-    this.zoneGeom = new THREE.ExtrudeGeometry(zoneShapes, { depth: 1, bevelEnabled: false, curveSegments: 1 });
+    // the zone: a cluster of slim light columns, one per fuel group (colours of the Generation mix panel):
+    // translucent, dark at the foot and bright at the top, glowing edges and a hot cap, a pool of light below
     this.layers = this.stackLayers(R, opts);
-    this.layerMeshes = this.layers.map(L => {
-      const m = new THREE.Mesh(this.zoneGeom, new THREE.MeshStandardMaterial({ color: L.color, roughness: 0.55, metalness: 0.05 }));
-      m.castShadow = true; m.receiveShadow = true;
-      m.userData.key = this.area;
-      this.world.add(m);
-      this.pickables.push(m);
-      return m;
+    const bw = u * 1.0; const gap = u * 0.55;
+    const x0 = zc[0] - ((this.layers.length - 1) * (bw + gap)) / 2;
+    const boxGeom = new THREE.BoxGeometry(1, 1, 1).translate(0, 0, 0.5);
+    const poolGeom = new THREE.CircleGeometry(1, 32);
+    const whiteC = new THREE.Color(0xffffff);
+    this.layerMeshes = this.layers.map((L, k) => {
+      const base = new THREE.Color(L.color);
+      const mat = new THREE.ShaderMaterial({
+        uniforms: { uColor: { value: base }, uTop: { value: base.clone() }, uCap: { value: base.clone().lerp(whiteC, night ? 0.3 : 0.15) }, uNight: { value: night ? 1 : 0 } },
+        vertexShader: `varying vec3 vP; varying vec3 vN;
+          void main() { vP = position; vN = normal; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+        fragmentShader: `uniform vec3 uColor; uniform vec3 uTop; uniform vec3 uCap; uniform float uNight; varying vec3 vP; varying vec3 vN;
+          void main() {
+            float h = clamp(vP.z, 0.0, 1.0);
+            float across = abs(vN.x) > 0.5 ? abs(vP.y) : abs(vP.x); // position across the face, not along its normal
+            float edge = smoothstep(0.4, 0.5, across);
+            vec3 c = mix(uColor * (uNight > 0.5 ? 0.3 : 0.65), uTop, pow(h, 0.9));
+            float a = mix(0.9, 1.0, h);
+            c = mix(c, uCap, edge * h * (uNight > 0.5 ? 0.5 : 0.2));
+            a = min(1.0, a + edge * 0.35);
+            if (vN.z > 0.5) { c = uCap; a = 1.0; }
+            gl_FragColor = vec4(c, a);
+            #include <colorspace_fragment>
+          }`,
+        transparent: true, depthWrite: false, side: THREE.FrontSide,
+      });
+      const bar = new THREE.Mesh(boxGeom, mat);
+      bar.userData.key = this.area;
+      bar.position.set(x0 + k * (bw + gap), zc[1], BASE_H);
+      bar.scale.set(bw, bw, 0.0001);
+      bar.renderOrder = 2;
+      // pool of light under the column
+      const pool = new THREE.Mesh(poolGeom, new THREE.MeshBasicMaterial({ color: base, transparent: true, opacity: night ? 0.28 : 0.2, blending: glow, depthWrite: false }));
+      pool.position.set(bar.position.x, bar.position.y, BASE_H + 0.012);
+      pool.scale.setScalar(bw * 1.15);
+      bar.userData.cap = pool; // shown/hidden with the column
+      this.world.add(bar, pool);
+      this.pickables.push(bar);
+      return bar;
     });
     if (!this.layers.length) {
-      const m = new THREE.Mesh(this.zoneGeom, new THREE.MeshStandardMaterial({ color: M.plate, roughness: 0.5, transparent: true, opacity: 0.85 }));
-      m.position.z = BASE_H; m.scale.z = 1.2; m.castShadow = true;
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(u * 0.5, u * 0.5, 1, 24).rotateX(Math.PI / 2).translate(0, 0, 0.5), new THREE.MeshStandardMaterial({ color: M.plate, emissive: M.plate, emissiveIntensity: 0.4, transparent: true, opacity: 0.6 }));
+      m.position.set(zc[0], zc[1], BASE_H); m.scale.z = 1;
       this.world.add(m);
     }
 
-    // arcs to neighbours
-    const zc = this.proj(c);
+    // radar pulse around the zone
+    const ringGeom = new THREE.RingGeometry(0.94, 1, 96);
+    this.pulses = [0, 1, 2].map(k => {
+      const r = new THREE.Mesh(ringGeom, new THREE.MeshBasicMaterial({ color: M.zoneEdge, transparent: true, opacity: 0, blending: glow, depthWrite: false, side: THREE.DoubleSide }));
+      r.position.set(zc[0], zc[1], BASE_H + 0.02);
+      r.userData.k = k;
+      this.world.add(r);
+      return r;
+    });
+
+    // fly lines to the neighbours: a thin glowing arc with comets of light running in the flow direction
+    const white = new THREE.Color(0xffffff);
+    const ballGeom = new THREE.SphereGeometry(1, 12, 10);
+    const discGeom = new THREE.CircleGeometry(1, 40);
+    const cubeGeom = new THREE.BoxGeometry(1, 1, 1);
+    const postGeom = new THREE.CylinderGeometry(1, 1, 1, 8).rotateX(Math.PI / 2).translate(0, 0, 0.5);
     this.arcs = layout.borderIds.map(id => {
       const nb = id.slice(layout.pre.length);
       const p = this.centroid(nb);
       if (!p) return null;
       const a = this.proj(p);
-      const dist = Math.hypot(a[0] - zc[0], a[1] - zc[1]);
+      const dist0 = Math.hypot(a[0] - zc[0], a[1] - zc[1]) || 1;
+      const back = Math.min(dist0 * 0.3, u * 5); // land beside the bars, on the neighbour's side
+      const e = [zc[0] + ((a[0] - zc[0]) / dist0) * back, zc[1] + ((a[1] - zc[1]) / dist0) * back];
+      const dist = dist0 - back;
       const lift = 0.8 + dist * 0.55 + this.span0 * 0.04;
       const curve = new THREE.QuadraticBezierCurve3(
         new THREE.Vector3(a[0], a[1], BASE_H + 0.1),
-        new THREE.Vector3((a[0] + zc[0]) / 2, (a[1] + zc[1]) / 2, BASE_H + lift),
-        new THREE.Vector3(zc[0], zc[1], BASE_H + 0.1),
+        new THREE.Vector3((a[0] + e[0]) / 2, (a[1] + e[1]) / 2, BASE_H + lift),
+        new THREE.Vector3(e[0], e[1], BASE_H + 0.1),
       );
-      const color = new THREE.Color(layout.color[id] ?? OTHER_COLOR);
-      const tubeMat = new THREE.MeshStandardMaterial({ color, roughness: 0.4, transparent: true, opacity: 0.6, emissive: color, emissiveIntensity: THEME.map.hemi < 1.4 ? 0.55 : 0.15 });
-      const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 48, 1, 8, false), tubeMat);
+      const hexColor = layout.color[id] ?? OTHER_COLOR;
+      const color = new THREE.Color(hexColor);
+      const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 64, 1, 8, false),
+        new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.55, blending: glow, depthWrite: false }));
       this.world.add(tube);
-      const dotMat = new THREE.MeshBasicMaterial({ color });
-      const dotGeom = new THREE.SphereGeometry(1, 12, 10);
-      const dots = Array.from({ length: 7 }, (_, j) => {
-        const d = new THREE.Mesh(dotGeom, dotMat);
-        d.userData.u = j / 7;
-        this.world.add(d);
-        return d;
-      });
+      const headMat = new THREE.MeshBasicMaterial({ color: night ? color.clone().lerp(white, 0.15) : color, transparent: true, opacity: 0.85, blending: glow, depthWrite: false });
+      const comets = Array.from({ length: 3 }, (_, c) => ({
+        u: c / 3,
+        balls: Array.from({ length: 12 }, (_, j) => {
+          const b = new THREE.Mesh(ballGeom, headMat);
+          b.userData.f = 1 - j / 12.5; // taper
+          this.world.add(b);
+          return b;
+        }),
+      }));
+      // marker on the neighbour: a disc and a pulsing halo
+      const marker = new THREE.Group();
+      marker.position.set(a[0], a[1], BASE_H + 0.03);
+      const bright = night ? color.clone().lerp(white, 0.35) : color;
+      const post = new THREE.Mesh(postGeom, new THREE.MeshBasicMaterial({ color: bright, transparent: true, opacity: 0.55, blending: glow, depthWrite: false }));
+      const disc = new THREE.Mesh(cubeGeom, new THREE.MeshBasicMaterial({ color: bright, transparent: true, opacity: 0.95, blending: glow }));
+      const pad = new THREE.Mesh(discGeom, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.35, blending: glow, depthWrite: false }));
+      const halo = new THREE.Mesh(ringGeom, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.6, blending: glow, depthWrite: false, side: THREE.DoubleSide }));
+      post.scale.set(u * 0.07, u * 0.07, u * 1.6);
+      disc.position.z = u * 1.6;
+      pad.scale.setScalar(u * 0.7); halo.scale.setScalar(u * 1.4);
+      marker.add(pad, post, disc, halo);
+      marker.userData = { disc, halo, phase: Math.random() };
+      this.world.add(marker);
       const values = R.cols[id].values;
-      return { id, nb, curve, tube, dots, values, color: layout.color[id] ?? OTHER_COLOR, end: a };
+      return { id, nb, curve, tube, comets, marker, values, color: hexColor, end: a };
     }).filter(Boolean);
     this.maxFlow = Math.max(1e-9, ...this.arcs.flatMap(A => Array.from(A.values, v => (Number.isNaN(v) ? 0 : Math.abs(v)))));
 
+    // floating dust (night only)
+    this.dust = null;
+    if (M.dust) {
+      const n = 420; const pos = new Float32Array(n * 3);
+      for (let k = 0; k < n; k++) {
+        pos[k * 3] = this.viewCenter.x + (Math.random() - 0.5) * this.span * 2.6;
+        pos[k * 3 + 1] = this.viewCenter.y + (Math.random() - 0.5) * this.span * 2;
+        pos[k * 3 + 2] = Math.random() * this.stackH * 1.6;
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      this.dust = new THREE.Points(g, new THREE.PointsMaterial({ color: M.dust, size: (u * 0.18) / fovT, map: this.dotTex, transparent: true, opacity: 0.55, blending: glow, depthWrite: false }));
+      this.world.add(this.dust);
+    }
+
     this.buildLabels(neighbourKeys);
-    this.frameCamera(members, neighbourParts);
     this.lastIndex = this.defaultIndex();
     this.setIndex(this.lastIndex, true);
   }
@@ -267,9 +461,10 @@ export class PowerMap {
     if (layers.length && opts.imports && R.cols[netId]) {
       layers.push({ name: 'Net imports', color: OTHER_COLOR, vals: Float64Array.from(R.cols[netId].values, x => (Number.isNaN(x) || x < 0 ? 0 : x)) });
     }
+    // bars share one scale: the largest single value of the period
     let max = 0;
-    for (let i = 0; i < R.t.length; i++) max = Math.max(max, layers.reduce((s, L) => s + L.vals[i], 0));
-    this.stackMax = max || 1;
+    for (const L of layers) for (const x of L.vals) if (x > max) max = x;
+    this.barMax = max || 1;
     return layers;
   }
 
@@ -308,15 +503,18 @@ export class PowerMap {
     return shapes;
   }
 
-  outlines(geometry, z) {
-    const out = [];
+  /** Push the rings of a geometry as line segments (x,y,z pairs) into out. */
+  segments(geometry, z, out) {
     for (const poly of polygonsOf(geometry)) {
       for (const ring of poly) {
-        const pts = ring.map(p => { const [x, y] = this.proj(p); return new THREE.Vector3(x, y, z); });
-        out.push(new THREE.BufferGeometry().setFromPoints(pts));
+        let prev = null;
+        for (const p of ring) {
+          const [x, y] = this.proj(p);
+          if (prev) out.push(prev[0], prev[1], z, x, y, z);
+          prev = [x, y];
+        }
       }
     }
-    return out;
   }
 
   frameCamera(members, neighbourParts) {
@@ -334,10 +532,14 @@ export class PowerMap {
     const center = new THREE.Vector2(); box.getCenter(center);
     const span = Math.max(size.x / Math.max(this.camera.aspect, 1), size.y, 6);
     // tallest hour of the period = about a third of the view, whatever the zone's size
-    this.stackH = Math.min(Math.max(span * 0.32, 1.5), 7);
-    const dist = span * 2.25;
-    this.controls.target.set(center.x, center.y + span * 0.06, this.stackH * 0.3);
-    this.camera.position.set(center.x, center.y - dist * 0.82, dist * 0.78);
+    this.stackH = Math.min(Math.max(span * 0.42, 2), 9);
+    const dist = span * 1.8;
+    this.span = span;
+    this.u = span / 40;
+    this.viewCenter = center;
+    this.controls.target.set(center.x, center.y - span * (this.host.querySelector('.map-hud') && this.canvasBox.clientHeight > 500 ? 0.3 : -0.06), this.stackH * 0.3);
+    this.camera.position.set(center.x, center.y - dist * 0.88, dist * 0.7);
+    this.scene.fog = new THREE.Fog(THEME.map.bg, dist * 1.0, dist * 2.3);
     this.controls.minDistance = dist * 0.3;
     this.controls.maxDistance = dist * 2.5;
     this.controls.update();
@@ -362,17 +564,25 @@ export class PowerMap {
       return item;
     };
     const zc = this.proj(this.centroid(this.area));
-    this.zoneLabel = add('', 'zone', [zc[0], zc[1], 0]);
+    const name = k => `${flagImg(k)}${esc(k.replace('_', '-'))}`;
+    this.zoneLabel = add(`<b class="zn">${flagImg(this.area)}${esc(AREA_BY_KEY[this.area]?.label ?? this.area)}</b><span class="price"></span><span class="sub"></span>`, 'zone', [zc[0], zc[1], 0]);
+    // busy zones (e.g. DE-LU has ~12 borders): full cards for the 6 biggest flows, compact chips for the rest
+    const mean = A => { let s = 0; let n = 0; for (const v of A.values) if (!Number.isNaN(v)) { s += Math.abs(v); n++; } return n ? s / n : 0; };
+    const ranked = [...this.arcs].sort((a, b) => mean(b) - mean(a));
     for (const A of this.arcs) {
-      A.label = add('', 'nb', [A.end[0], A.end[1], BASE_H + 0.2]);
+      const mini = this.arcs.length > 7 && ranked.indexOf(A) >= 6;
+      A.label = add(`<b>${name(A.nb)}</b><span class="v"></span>`, mini ? 'nb mini' : 'nb', [A.end[0], A.end[1], BASE_H + 0.2]);
       A.label.el.style.setProperty('--c', A.color);
+      A.label.v = A.label.el.querySelector('.v');
     }
-    // other neighbours without flow data: just their name
-    for (const nb of neighbourKeys) {
-      if (this.arcs.some(A => A.nb === nb)) continue;
-      const p = this.centroid(nb); if (!p) continue;
-      const q = this.proj(p);
-      add(`<b>${esc(nb.replace('_', '-'))}</b>`, 'nb muted', [q[0], q[1], BASE_H + 0.2]);
+    // other neighbours without flow data: just their name (skipped when the map is already busy)
+    if (this.arcs.length <= 7) {
+      for (const nb of neighbourKeys) {
+        if (this.arcs.some(A => A.nb === nb)) continue;
+        const p = this.centroid(nb); if (!p) continue;
+        const q = this.proj(p);
+        add(`<b>${name(nb)}</b>`, 'nb muted', [q[0], q[1], BASE_H + 0.2]);
+      }
     }
   }
 
@@ -380,6 +590,14 @@ export class PowerMap {
   /** Show the interval that contains local time t (as used on the charts' x axis). */
   setTime(t) {
     if (!this.R || t === null || t === undefined) return;
+    this.pendingT = t; // applied once per animation frame (pointer moves fire much faster)
+    if (!this.visible || document.hidden) this.applyTime();
+  }
+
+  applyTime() {
+    const t = this.pendingT;
+    this.pendingT = undefined;
+    if (t === undefined || !this.R) return;
     const T = this.R.t;
     let lo = 0; let hi = T.length - 1;
     if (t < T[0]) return;
@@ -390,48 +608,67 @@ export class PowerMap {
   setIndex(i, force = false) {
     if (!this.R || (!force && i === this.i)) return;
     this.i = i;
+    this.dirty = true;
     const R = this.R;
     // stack
     let z = BASE_H; let total = 0;
     this.layers.forEach((L, k) => {
-      const h = (L.vals[i] / this.stackMax) * this.stackH;
+      const h = (L.vals[i] / this.barMax) * this.stackH;
       const m = this.layerMeshes[k];
       m.visible = h > 0.001;
       m.scale.z = Math.max(h, 0.0001);
-      m.position.z = z;
-      z += h; total += L.vals[i];
+      m.userData.cap.visible = m.visible;
+      z = Math.max(z, BASE_H + h); total += L.vals[i];
     });
-    this.zoneLabel.pos.z = Math.max(z, BASE_H + 1.2) + 0.6;
+    this.zoneLabel.pos.z = Math.max(z, BASE_H + 1) + 0.5;
+
     // arcs
     for (const A of this.arcs) {
       const v = A.values[i];
       const a = Number.isNaN(v) ? 0 : Math.abs(v) / this.maxFlow;
       A.v = v;
       A.dir = v >= 0 ? 1 : -1; // + import: from neighbour into the zone
-      const r = Number.isNaN(v) ? 0.02 : 0.04 + 0.32 * Math.sqrt(a);
-      A.tube.scale.set(1, 1, 1);
-      A.tube.geometry.dispose();
-      A.tube.geometry = new THREE.TubeGeometry(A.curve, 48, r, 8, false);
-      A.tube.material.opacity = Number.isNaN(v) ? 0.15 : 0.5;
-      A.speed = 0.08 + 0.5 * a;
-      A.dots.forEach(d => { d.visible = !Number.isNaN(v) && a > 0.01; d.scale.setScalar(r * 1.25 + 0.05); });
+      const r = Number.isNaN(v) ? 0.012 : 0.02 + 0.17 * Math.sqrt(a);
+      const rq = Math.round(r * 200) / 200; // reuse one geometry per (rounded) thickness
+      A.tubes ??= new Map();
+      if (!A.tubes.has(rq)) A.tubes.set(rq, new THREE.TubeGeometry(A.curve, 64, rq, 8, false));
+      A.tube.geometry = A.tubes.get(rq);
+      A.tube.material.opacity = Number.isNaN(v) ? 0.12 : 0.45;
+      A.speed = 0.07 + 0.4 * a;
+      const live = !Number.isNaN(v) && a > 0.01;
+      const head = r * 0.65 + 0.022;
+      for (const c of A.comets) for (const b of c.balls) { b.visible = live; b.scale.setScalar(head * b.userData.f); }
+      A.marker.visible = !Number.isNaN(v);
+      A.marker.userData.disc.scale.setScalar(this.u * (0.35 + 0.45 * Math.sqrt(a)));
       const unit = R.cols[A.id]?.unit ?? '';
-      A.label.el.innerHTML = `<b>${esc(A.nb.replace('_', '-'))}</b><span>${Number.isNaN(v) ? '–' : (v >= 0 ? '→ ' : '← ') + fmtNum(Math.abs(v), 0) + ' ' + esc(unit)}</span>`;
+      A.label.v.textContent = Number.isNaN(v) ? '–' : (v >= 0 ? '→ ' : '← ') + fmtNum(Math.abs(v), 0) + ' ' + unit;
       A.label.el.classList.toggle('exp', v < 0);
     }
     // zone label: name, price, production
     const priceCol = R.cols.price ?? Object.entries(R.cols).find(([id]) => id.startsWith('price:'))?.[1];
     const price = priceCol?.values[i];
     const genUnit = this.layers.length ? (R.cols[Object.keys(R.cols).find(id => /^gen:B\d\d$/.test(id))]?.unit ?? '') : '';
-    const parts = [`<b>${esc(AREA_BY_KEY[this.area]?.label ?? this.area)}</b>`];
-    if (priceCol && !Number.isNaN(price)) parts.push(`<span class="price">${fmtNum(price, 0)} ${esc(priceCol.unit.replace('EUR', '€'))}</span>`);
+    const zl = this.zoneLabel.el;
+    zl.querySelector('.price').textContent = priceCol && !Number.isNaN(price) ? `${fmtNum(price, 0)} ${priceCol.unit.replace('EUR', '€')}` : '';
+    let sub = '';
     if (this.layers.length) {
       const top = this.layers.filter(L => L.name !== 'Net imports').sort((a, b) => b.vals[i] - a.vals[i])[0];
-      if (total > 0) parts.push(`<span>${fmtNum(total, 0)} ${esc(genUnit)}${top && top.vals[i] > 0 ? ` · mostly ${esc(top.name.toLowerCase())}` : ''}</span>`);
+      const prod = this.layers.filter(L => L.name !== 'Net imports').reduce((s, L) => s + L.vals[i], 0);
+      if (prod > 0) sub = `${fmtNum(prod, 0)} ${genUnit} produced${top && top.vals[i] > 0 ? ` · mostly ${top.name.toLowerCase()}` : ''}`;
     }
-    this.zoneLabel.el.innerHTML = parts.join('');
+    zl.querySelector('.sub').textContent = sub;
     for (const L of this.labelItems) L.size = null;
     this.host.querySelector('.map-time').textContent = fmtLocal(R.t[i], R.res);
+    this.onIndex?.(R.t[i]);
+    const netCol = R.cols[this.opts.sched ? 'netsched:total' : 'netflow:total'];
+    renderHud(this.host.querySelector('.map-hud'), {
+      layers: this.layers.map(L => ({ name: L.name, color: L.color, v: L.vals[i] })),
+      unit: genUnit || R.cols.load?.unit || '',
+      load: R.cols.load?.values[i] ?? NaN, loadUnit: R.cols.load?.unit,
+      price: priceCol ? price : NaN, priceUnit: priceCol?.unit.replace('EUR', '€') ?? '',
+      net: netCol ? netCol.values[i] : NaN,
+      flows: this.arcs.map(A => ({ nb: A.nb, color: A.color, v: A.v, unit: R.cols[A.id]?.unit ?? '' })),
+    });
     this.host.querySelector('.map-legend').innerHTML = this.layers.filter(L => L.vals[i] > 0)
       .slice().reverse().map(L => `<span><i style="background:${L.color}"></i>${esc(L.name)}</span>`).join('');
   }
@@ -439,6 +676,7 @@ export class PowerMap {
   togglePlay() { if (this.playing) this.stop(); else this.play(); }
   play() {
     if (!this.R) return;
+    this.onPlay?.();
     this.playing = true;
     this.host.classList.add('playing');
     this.host.querySelector('.map-play').setAttribute('aria-label', 'Pause');
@@ -461,16 +699,44 @@ export class PowerMap {
   // ---------- render loop ----------
   frame() {
     if (!this.visible || document.hidden) return;
-    const dt = Math.min(this.clock.getDelta(), 0.1);
+    if (this.pendingT !== undefined) this.applyTime();
     this.controls.update();
+    // ambient animation at ~30 fps; full rate while the camera moves; nothing when motion is reduced
+    const now = performance.now();
+    const interacting = now - (this.lastMove || 0) < 600;
+    if (this.reduceMotion ? !this.dirty : (!interacting && !this.dirty && now - (this.lastRender || 0) < 32)) return;
+    this.lastRender = now;
+    this.dirty = false;
+    const dt = Math.min(this.clock.getDelta(), 0.1);
+    const t = this.reduceMotion ? 0.35 : this.clock.elapsedTime;
     for (const A of this.arcs ?? []) {
-      for (const d of A.dots) {
-        if (!d.visible) continue;
-        d.userData.u = (d.userData.u + dt * A.speed * A.dir + 1) % 1;
-        d.position.copy(A.curve.getPointAt(d.userData.u));
+      for (const c of A.comets) {
+        if (!c.balls[0].visible) continue;
+        if (!this.reduceMotion) c.u = (c.u + dt * A.speed * A.dir + 1) % 1;
+        c.balls.forEach((b, j) => b.position.copy(A.curve.getPointAt((c.u - A.dir * j * 0.011 + 2) % 1)));
       }
+      const m = A.marker.userData;
+      const ph = (t * 0.6 + m.phase) % 1;
+      m.halo.scale.setScalar(this.u * (0.8 + 1.8 * ph));
+      m.halo.material.opacity = 0.7 * (1 - ph);
     }
-    this.renderer.render(this.scene, this.camera);
+    for (const r of this.pulses ?? []) {
+      const ph = (t * 0.28 + r.userData.k / 3) % 1;
+      r.scale.setScalar(this.u * (2 + 9 * ph));
+      r.material.opacity = 0.75 * (1 - ph) ** 1.6;
+    }
+    if (this.dust && !this.reduceMotion) {
+      const a = this.dust.geometry.attributes.position;
+      const top = this.stackH * 1.6;
+      for (let k = 0; k < a.count; k++) { const z = a.getZ(k) + dt * 0.12; a.setZ(k, z > top ? 0 : z); }
+      a.needsUpdate = true;
+    }
+    if (THEME.map.bloom > 0 && !this.lite) {
+      this.bloom.strength = THEME.map.bloom;
+      this.composer.render();
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
     this.placeLabels();
   }
 
@@ -479,6 +745,12 @@ export class PowerMap {
     const w = this.canvasBox.clientWidth; const h = this.canvasBox.clientHeight;
     const v = new THREE.Vector3();
     const placed = [];
+    // the glass panels over the map are obstacles too
+    const hud = this.host.querySelector('.map-hud');
+    if (hud && getComputedStyle(hud).position === 'absolute') {
+      const sr = this.canvasBox.getBoundingClientRect();
+      for (const c of hud.children) { const r = c.getBoundingClientRect(); placed.push({ x: r.left - sr.left, y: r.top - sr.top, w: r.width, h: r.height }); }
+    }
     const hits = r => placed.some(q => r.x < q.x + q.w + 4 && r.x + r.w + 4 > q.x && r.y < q.y + q.h + 3 && r.y + r.h + 3 > q.y);
     for (const L of this.labelItems ?? []) {
       v.copy(L.pos).project(this.camera);
@@ -500,15 +772,20 @@ export class PowerMap {
           }
         }
       }
+      r.x = Math.min(Math.max(r.x, 4), w - r.w - 4); // stay inside the frame
+      r.y = Math.min(Math.max(r.y, 4), h - r.h - 4);
       placed.push(r);
       L.el.style.transform = `translate(${r.x.toFixed(1)}px, ${r.y.toFixed(1)}px)`;
     }
   }
 
   disposeWorld() {
+    for (const A of this.arcs ?? []) for (const g of A.tubes?.values() ?? []) g.dispose();
     this.world?.traverse(o => { o.geometry?.dispose(); if (o.material && o.material !== this._keep) o.material.dispose?.(); });
     this.world?.clear();
     this.arcs = [];
+    this.pulses = [];
+    this.dust = null;
     this.layers = [];
     this.layerMeshes = [];
   }

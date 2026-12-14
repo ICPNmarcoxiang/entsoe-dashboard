@@ -148,7 +148,7 @@ export function baseOption(R, { unit, slider = false, legend = true, tooltipUnit
       axisLine: { lineStyle: { color: INK.axis } }, axisTick: { lineStyle: { color: INK.axis } }, splitLine: { show: false },
     },
     yAxis: {
-      type: 'value', name: unit, nameLocation: 'end', nameGap: 6, nameTextStyle: { color: INK.secondary, fontSize: 11, align: 'right' },
+      type: 'value', name: unit, nameLocation: 'end', nameGap: 6, nameTextStyle: { color: INK.secondary, fontSize: 11, align: isCompact() ? 'left' : 'right', padding: isCompact() ? [0, 0, 0, -40] : 0 }, // phones: keep the unit inside the narrow left margin
       axisLabel: { color: INK.secondary, fontSize: 11, formatter: v => fmtNum(v, Math.abs(v) >= 100 || v === 0 ? 0 : undefined) },
       splitLine: { lineStyle: { color: INK.grid } }, scale: false,
     },

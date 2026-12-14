@@ -9,7 +9,12 @@ const PALETTES = {
     accent: '#4f72ff', price: '#6f8cff', negative: '#3ddc97',
     heatSeq: ['#12142a', '#1f2f8f', '#3d63ff', '#9d8cff', '#ffd9a0'],
     heatDiv: ['#3d63ff', '#5b6fb8', '#24263a', '#c9734a', '#ff8a4c'],
-    map: { land: 0x1b1d27, neighbour: 0x262c40, plate: 0x3d63ff, edge: 0x2c3244, nbEdge: 0x5568a0, sky: 0x9fb0ff, ground: 0x0a0b12, hemi: 1.1, sun: 1.5 },
+    // 3D "night map": dot-matrix land, neon borders, glowing bars, bloom
+    map: {
+      bg: 0x050820, glowIn: 0x1a2170, grid: 0x1c2a72, land: 0x0b1438, neighbour: 0x111d4e, plate: 0x1b3aa8,
+      dot: 0x26408f, dotNb: 0x4a7dff, dotZone: 0x3a5fd0, edge: 0xb8682a, nbEdge: 0xff9a45, zoneEdge: 0x45d4ff,
+      sky: 0xa8b4ff, ground: 0x050820, hemi: 0.9, sun: 1.3, emissive: 0.12, bloom: 0.65, dust: 0x7ea6ff,
+    },
   },
   light: {
     name: 'light',
@@ -18,7 +23,11 @@ const PALETTES = {
     accent: '#3d63ff', price: '#3d63ff', negative: '#10b981',
     heatSeq: ['#f3f5ff', '#c3cdff', '#7b93ff', '#3d63ff', '#1b2a8f'],
     heatDiv: ['#1d5fb0', '#8fbaf0', '#f2f2f2', '#f6a77a', '#b4471d'],
-    map: { land: 0xe6e9f1, neighbour: 0xd7def0, plate: 0x3d63ff, edge: 0xc5ccd8, nbEdge: 0x8fa0d0, sky: 0xffffff, ground: 0xc9d3e3, hemi: 1.6, sun: 1.6 },
+    map: {
+      bg: 0xeef1f8, glowIn: 0xffffff, grid: 0xd3dbec, land: 0xe3e8f2, neighbour: 0xd6def0, plate: 0x3d63ff,
+      dot: 0xb4c0da, dotNb: 0x6f8fd6, dotZone: 0xffffff, edge: 0xc3cbdb, nbEdge: 0x8fa0d0, zoneEdge: 0x3d63ff,
+      sky: 0xffffff, ground: 0xc9d3e3, hemi: 1.6, sun: 1.6, emissive: 0.08, bloom: 0, dust: null,
+    },
   },
 };
 

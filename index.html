@@ -7,6 +7,7 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M18 2 6 18h8l-2 12 12-16h-8z' fill='%23257de0'/%3E%3C/svg%3E">
   <script>try { document.documentElement.dataset.theme = localStorage.getItem('entsoe-theme') || 'dark'; } catch (e) {}</script>
   <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/views.css">
   <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js"></script>
   <script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }</script>
 </head>
@@ -37,7 +38,7 @@
     <aside class="sidebar" id="sidebar">
       <section>
         <label for="zone">Bidding zone <span class="help" data-help="An area of the European grid with a single wholesale electricity price. Usually a whole country; Italy, Norway, Sweden and Denmark are split into several zones.">?</span></label>
-        <select id="zone"></select>
+        <div class="zone-select"><span class="zone-flag" id="zoneFlag" aria-hidden="true"></span><select id="zone"></select></div>
         <div class="hint" id="zoneNote"></div>
       </section>
 
@@ -112,10 +113,10 @@
         </div>
         <div class="mapbox" id="mapBox" hidden>
           <div class="map-head">
-            <h4><span class="ttl">Map</span><span class="help" data-help="The zone as a 3D column stacked by source (same colours as the Generation mix chart) and its cross-border flows (same colours as the Cross-border chart). Arrows point where power flows. It always shows the hour under your pointer in the charts below. Drag to rotate, scroll to zoom, click a neighbour to open it.">?</span><span class="sub">same hour as the charts below</span></h4>
+            <h4><span class="ttl">Map</span><span class="help" data-help="The zone as glowing bars, one per source (same colours as the Generation mix chart) and its cross-border flows (same colours as the Cross-border chart). Arrows point where power flows. It always shows the hour under your pointer in the charts below. Drag to rotate, scroll to zoom, click a neighbour to open it.">?</span><span class="sub">same hour as the charts below</span></h4>
             <div class="map-ctrl"><span class="map-time"></span><button class="map-play" aria-label="Play through the period"><span class="i-play">▶</span><span class="i-pause">❚❚</span></button></div>
           </div>
-          <div class="map-stage"><div class="map-canvas"></div><div class="map-labels"></div><div class="map-legend"></div></div>
+          <div class="map-stage"><div class="map-canvas"></div><div class="map-labels"></div><div class="map-legend"></div><div class="map-hud"></div></div>
           <div class="map-strip"></div>
         </div>
         <div id="charts" class="charts"></div>
@@ -129,138 +130,192 @@
 
       <!-- COMPARE -->
       <section class="view" id="view-compare">
-        <div class="toolbar">
-          <div class="field"><label>Metric</label><select id="cmpMetric"></select></div>
-          <div class="field grow"><label>Zones (up to 8)</label><div class="zonepick" id="cmpZones"></div></div>
-          <div class="field"><label>Layout</label>
-            <select id="cmpLayout"><option value="overlay">Overlay</option><option value="multiples">One panel per zone</option></select></div>
-          <button id="cmpLoad" class="primary">Compare</button>
+        <header class="vhead">
+          <span class="vh-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 16.5 8 11l4 3 9-9"/><path d="M3 20.5 9 16l4 2 8-6" opacity=".45"/></svg></span>
+          <div><h2>Compare zones</h2><p>Put up to 8 bidding zones side by side on one measure, for the period chosen on the left.</p></div>
+        </header>
+        <div class="vpanel">
+          <div class="ctl-row">
+            <div class="field"><label for="cmpMetric">What to compare</label><select id="cmpMetric"></select></div>
+            <div class="field"><label id="cmpLayoutLbl">Layout</label>
+              <div class="seg vseg" id="cmpLayout" role="group" aria-labelledby="cmpLayoutLbl"><button type="button" data-v="overlay" class="active" aria-pressed="true">Overlay</button><button type="button" data-v="multiples" aria-pressed="false">One panel per zone</button></div></div>
+            <button id="cmpLoad" class="primary vbtn">Compare</button>
+          </div>
+          <div class="field zfield"><div class="pickhead" id="cmpZonesHead">Zones</div><div class="zonepick" id="cmpZones"></div></div>
         </div>
-        <div id="cmpCharts" class="charts"></div>
+        <div id="cmpCharts" class="charts">
+          <div class="vempty"><span class="vempty-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 16.5 8 11l4 3 9-9"/><path d="M3 20.5 9 16l4 2 8-6" opacity=".45"/></svg></span><b>Pick a few zones and press Compare</b><span>Each zone gets its own colour. Prices, demand, wind, solar and more are available.</span></div>
+        </div>
         <div id="cmpTable"></div>
       </section>
 
       <!-- HEATMAP -->
       <section class="view" id="view-heatmap">
-        <div class="toolbar">
-          <div class="field"><label>Metric</label><select id="hmMetric"></select></div>
-          <div class="hint">Hour of day × day, for the zone and period loaded in the Explorer.</div>
+        <header class="vhead">
+          <span class="vh-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="2" opacity=".55"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="2" opacity=".55"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="2"/></svg></span>
+          <div><h2>Heatmap</h2><p>Every hour of the loaded period as one square: days run left to right, hours of the day top to bottom. The stronger the colour, the higher the value.</p></div>
+        </header>
+        <div class="vpanel">
+          <div class="ctl-row">
+            <div class="field"><label for="hmMetric">Measure</label><select id="hmMetric"></select></div>
+            <div class="statpills" id="hmStats"></div>
+          </div>
         </div>
-        <div id="hmChart" class="chart tall"></div>
+        <div id="hmOut"></div>
       </section>
 
       <!-- EVENTS -->
       <section class="view" id="view-events">
-        <div class="cards single">
-          <div class="card">
-            <h3>Dunkelflaute finder</h3>
-            <p class="hint">Periods when the rolling mean capacity factor stays below a threshold. Load a long period (e.g. a whole winter) to scan it.</p>
-            <div class="formrow">
-              <label>Based on <select id="dfMetric"><option value="cf:vres">Wind + solar</option><option value="cf:wind">Wind only</option></select></label>
-              <label>Below <input type="number" id="dfThr" value="10" min="1" max="60" step="1"> %</label>
-              <label>Window <input type="number" id="dfWin" value="24" min="1" max="336"> h</label>
-              <label>Min. length <input type="number" id="dfMin" value="24" min="1" max="720"> h</label>
-              <button id="dfRun" class="primary small">Find</button>
+        <header class="vhead">
+          <span class="vh-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m20 20-4.8-4.8"/></svg></span>
+          <div><h2>Events</h2><p>Find the moments that stand out in the period loaded in the Explorer. Press <b>Show</b> on any row to jump there in the charts.</p></div>
+        </header>
+        <div class="ev-list">
+          <article class="card ev" style="--ev: var(--lav)">
+            <div class="ev-head">
+              <span class="ev-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M17.5 18H8a5.5 5.5 0 1 1 5.3-7H15a3.5 3.5 0 0 1 2.5 7Z"/><path d="M8 21h8" opacity=".5"/></svg></span>
+              <div><h3>Dark, windless spells (Dunkelflaute)</h3><p class="ev-sub">Stretches when wind and solar plants produce very little, so gas, coal, hydro or imports must step in. Germans call them “Dunkelflaute”, a dark lull. Works best on a long period, like a whole winter.</p></div>
             </div>
-            <div id="dfOut"></div>
-          </div>
-          <div class="card">
-            <h3>Extremes</h3>
-            <div class="formrow">
-              <label>Metric <select id="exMetric">
+            <div class="ev-form">
+              <div class="field"><label for="dfMetric">Based on</label><select id="dfMetric"><option value="cf:vres">Wind + solar</option><option value="cf:wind">Wind only</option></select></div>
+              <div class="field num"><label for="dfThr">Output below <span class="help" data-help="Capacity factor: how hard the plants worked, as a % of what they could produce at full power.">?</span></label><div class="inunit"><input type="number" id="dfThr" value="10" min="1" max="60" step="1"><span>%</span></div></div>
+              <div class="field num"><label for="dfWin">Averaged over <span class="help" data-help="Output is smoothed over this many hours, so a short sunny or windy spell doesn't break up a long lull.">?</span></label><div class="inunit"><input type="number" id="dfWin" value="24" min="1" max="336"><span>h</span></div></div>
+              <div class="field num"><label for="dfMin">Lasting at least</label><div class="inunit"><input type="number" id="dfMin" value="24" min="1" max="720"><span>h</span></div></div>
+              <button id="dfRun" class="primary vbtn">Find</button>
+            </div>
+            <div id="dfOut" class="ev-out"></div>
+          </article>
+          <article class="card ev" style="--ev: var(--accent-2)">
+            <div class="ev-head">
+              <span class="ev-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 20V4m0 0L3 8m4-4 4 4"/><path d="M17 4v16m0 0 4-4m-4 4-4-4"/></svg></span>
+              <div><h3>Extremes</h3><p class="ev-sub">The highest or lowest hours of the period, with what else was happening at that moment. At most one hour per day, so a single episode doesn't fill the list.</p></div>
+            </div>
+            <div class="ev-form">
+              <div class="field wide"><label for="exMetric">Show me the</label><select id="exMetric">
                 <option value="price|high">Highest prices</option><option value="price|low">Lowest prices</option>
                 <option value="load|high">Highest load</option><option value="load|low">Lowest load</option>
                 <option value="residual|high">Highest residual load</option><option value="residual|low">Lowest residual load</option>
                 <option value="netflow:total|high">Highest net imports</option><option value="netflow:total|low">Highest net exports</option>
                 <option value="share:res|low">Lowest renewable share</option><option value="share:res|high">Highest renewable share</option>
-              </select></label>
-              <label>Top <input type="number" id="exN" value="15" min="1" max="100"></label>
-              <button id="exRun" class="primary small">Find</button>
+              </select></div>
+              <div class="field num"><label for="exN">How many</label><div class="inunit"><input type="number" id="exN" value="15" min="1" max="100"><span>hours</span></div></div>
+              <button id="exRun" class="primary vbtn">Find</button>
             </div>
-            <p class="hint">One hour per day at most, so a single episode doesn't fill the list.</p>
-            <div id="exOut"></div>
-          </div>
-          <div class="card">
-            <h3>Negative / low price runs</h3>
-            <div class="formrow">
-              <label>Price below <input type="number" id="nrThr" value="0" step="1"> €/MWh</label>
-              <label>Min. length <input type="number" id="nrMin" value="1" min="0.25" step="0.25"> h</label>
-              <button id="nrRun" class="primary small">Find</button>
+            <div id="exOut" class="ev-out"></div>
+          </article>
+          <article class="card ev" style="--ev: var(--pos)">
+            <div class="ev-head">
+              <span class="ev-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M8 12h8"/></svg></span>
+              <div><h3>Negative and low price runs</h3><p class="ev-sub">Hours in a row when the wholesale price fell below a level you choose. Below zero, producers pay to keep running: usually a sign of lots of sun or wind.</p></div>
             </div>
-            <div id="nrOut"></div>
-          </div>
+            <div class="ev-form">
+              <div class="field num"><label for="nrThr">Price below</label><div class="inunit"><input type="number" id="nrThr" value="0" step="1"><span>€/MWh</span></div></div>
+              <div class="field num"><label for="nrMin">Lasting at least</label><div class="inunit"><input type="number" id="nrMin" value="1" min="0.25" step="0.25"><span>h</span></div></div>
+              <button id="nrRun" class="primary vbtn">Find</button>
+            </div>
+            <div id="nrOut" class="ev-out"></div>
+          </article>
         </div>
       </section>
 
       <!-- STATS -->
       <section class="view" id="view-stats">
-        <div id="statsOut"><div class="empty">Load data in the Explorer first.</div></div>
+        <header class="vhead">
+          <span class="vh-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 20v-8M11 20V5M17 20v-5M3 20.5h18"/></svg></span>
+          <div><h2>Statistics</h2><p id="statsSub">Key figures for the zone and period loaded in the Explorer.</p></div>
+        </header>
+        <div id="statsOut"></div>
       </section>
 
       <!-- DOWNLOAD -->
       <section class="view" id="view-download">
-        <div class="cards">
-          <div class="card">
-            <h3>Download data</h3>
-            <p class="hint">Uses the period, resolution, units and time zone set on the left.</p>
-            <div class="field"><label>Zones</label><div class="zonepick" id="dlZones"></div></div>
-            <div class="field"><label>Datasets</label><div class="checks" id="dlDatasets"></div></div>
-            <div class="formrow">
-              <label><input type="checkbox" id="dlDerived" checked> Include derived series (residual load, net imports, capacity factors, shares)</label>
-            </div>
-            <div class="formrow">
-              <label>Format <select id="dlFormat">
-                <option value="xlsx">Excel (.xlsx), one sheet per zone</option>
-                <option value="csv-wide">CSV, wide (one column per series)</option>
-                <option value="csv-long">CSV, long (zone, series, time, value)</option>
-              </select></label>
-              <button id="dlRun" class="primary">Download</button>
-            </div>
-            <div id="dlOut" class="hint"></div>
-            <p class="hint">Re-use: flows and balancing data are CC BY 4.0 (credit "ENTSO-E Transparency Platform"). Day-ahead prices, actual load, generation and capacity are not on ENTSO-E's free re-use list: use them for your own analysis and ask the data owner before publishing them.</p>
+        <header class="vhead">
+          <span class="vh-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3.5v11m0 0-4.5-4.5m4.5 4.5 4.5-4.5M4.5 20.5h15"/></svg></span>
+          <div><h2>Download</h2><p>Take the numbers home as a spreadsheet, for one zone or many. Uses the period, resolution, units and time zone set on the left.</p></div>
+        </header>
+        <div class="card dl">
+          <div class="step">
+            <span class="step-n" aria-hidden="true">1</span>
+            <div class="step-body field zfield"><div class="pickhead" id="dlZonesHead">Zones</div><div class="zonepick" id="dlZones"></div></div>
           </div>
+          <div class="step">
+            <span class="step-n" aria-hidden="true">2</span>
+            <div class="step-body">
+              <div class="step-title">Datasets</div>
+              <div class="dsgrid" id="dlDatasets"></div>
+              <label class="toggle-row"><input type="checkbox" id="dlDerived" checked> <span>Also include derived series <small>residual load, net imports, capacity factors, shares</small></span></label>
+            </div>
+          </div>
+          <div class="step">
+            <span class="step-n" aria-hidden="true">3</span>
+            <div class="step-body">
+              <div class="step-title" id="dlFormatLbl">Format</div>
+              <div class="fmtgrid" id="dlFormat" role="radiogroup" aria-labelledby="dlFormatLbl">
+                <label class="fmt"><input type="radio" name="dlFormat" value="xlsx" checked><span class="fmt-name">Excel</span><span class="fmt-desc">.xlsx, one sheet per zone</span></label>
+                <label class="fmt"><input type="radio" name="dlFormat" value="csv-wide"><span class="fmt-name">CSV, wide</span><span class="fmt-desc">one column per series</span></label>
+                <label class="fmt"><input type="radio" name="dlFormat" value="csv-long"><span class="fmt-name">CSV, long</span><span class="fmt-desc">zone, series, time, value</span></label>
+              </div>
+              <div class="dl-go"><button id="dlRun" class="primary vbtn">Download</button><div id="dlOut" class="status" role="status" aria-live="polite"></div></div>
+            </div>
+          </div>
+          <p class="vnote">Re-use: flows and balancing data are CC BY 4.0 (credit “ENTSO-E Transparency Platform”). Day-ahead prices, actual load, generation and capacity are not on ENTSO-E's free re-use list: use them for your own analysis and ask the data owner before publishing them.</p>
         </div>
       </section>
 
       <!-- SETTINGS -->
       <section class="view" id="view-settings">
-        <div class="cards">
-          <div class="card">
-            <h3>Live API access</h3>
-            <p class="hint">The ENTSO-E API blocks direct browser calls (no CORS), so live requests go through your own Cloudflare Worker relay (already filled in below). Paste your ENTSO-E token, click <b>Test connection</b>, then <b>Save</b>. The token is only sent to the relay, which forwards it to ENTSO-E.</p>
-            <div class="field"><label for="relayUrl">Relay URL</label><input id="relayUrl" placeholder="https://entsoe-relay.<your-subdomain>.workers.dev"></div>
-            <div class="field"><label for="token">ENTSO-E API token</label><input id="token" type="password" autocomplete="off" placeholder="paste your security token"></div>
-            <div class="field"><label for="passphrase">Private snapshot passphrase <span class="hint">(optional)</span></label><input id="passphrase" type="password" autocomplete="off" placeholder="the SNAPSHOT_PASSPHRASE you set on GitHub"></div>
-            <div class="hint">Opens the encrypted copy of prices, load and generation that GitHub downloads for you daily. Without it, those load live with your token.</div>
-            <div class="formrow">
-              <label><input type="checkbox" id="remember"> Remember token and passphrase on this device (stored in this browser only)</label>
+        <header class="vhead">
+          <span class="vh-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="8" cy="15.5" r="4.5"/><path d="m11.3 12.2 8.2-8.2M17 6.5l2.2 2.2M14.6 8.9l1.8 1.8"/></svg></span>
+          <div><h2>Setup</h2><p>Unlock your private copy of the data with its passphrase: that's all most people need. Your passphrase and token stay in this browser.</p></div>
+        </header>
+        <div class="setup-grid">
+          <div class="card setup-live">
+            <h3>Unlock your data</h3>
+            <p class="card-sub">Enter your passphrase and press <b>Unlock</b>. Prices, demand and generation then open straight away, with no token needed.</p>
+            <div class="field"><label for="passphrase">Passphrase</label><input id="passphrase" type="password" autocomplete="off" placeholder="the SNAPSHOT_PASSPHRASE you set on GitHub"></div>
+            <div class="field-hint">Opens the encrypted copy of prices, load and generation that GitHub downloads for you.</div>
+            <div class="field"><label for="mode">Where to get data</label><select id="mode">
+              <option value="auto">Automatic: cache → snapshot → live</option>
+              <option value="snapshot">Snapshot only (no API calls)</option>
+              <option value="live">Live only (bypass caches)</option>
+            </select></div>
+            <label class="toggle-row"><input type="checkbox" id="remember"> <span>Remember on this device <small>stored in this browser only</small></span></label>
+            <details class="advanced" id="setupAdvanced">
+              <summary>Advanced: live data with your own ENTSO-E token</summary>
+              <p class="card-sub">The ENTSO-E API blocks direct browser calls (no CORS), so live requests go through your own Cloudflare Worker relay (already filled in below). Paste your ENTSO-E token, click <b>Test connection</b>, then <b>Save</b>. The token is only sent to the relay, which forwards it to ENTSO-E.</p>
+              <div class="field"><label for="relayUrl">Relay URL</label><input id="relayUrl" placeholder="https://entsoe-relay.<your-subdomain>.workers.dev"></div>
+              <div class="field"><label for="token">ENTSO-E API token</label><input id="token" type="password" autocomplete="off" placeholder="paste your security token"></div>
+              <div class="btnrow">
+                <button id="testConn" class="btn vbtn">Test connection</button>
+                <button id="clearCache" class="btn vbtn">Clear browser cache</button>
+              </div>
+            </details>
+            <div class="btnrow main">
+              <button id="saveSettings" class="primary vbtn">Unlock</button>
             </div>
-            <div class="formrow">
-              <label>Data source <select id="mode">
-                <option value="auto">Automatic: cache → snapshot → live</option>
-                <option value="snapshot">Snapshot only (no API calls)</option>
-                <option value="live">Live only (bypass caches)</option>
-              </select></label>
-            </div>
-            <div class="formrow">
-              <button id="saveSettings" class="primary">Save</button>
-              <button id="testConn" class="btn">Test connection</button>
-              <button id="clearCache" class="btn">Clear browser cache</button>
-            </div>
-            <div id="settingsOut" class="hint"></div>
+            <div id="settingsOut" class="status" role="status" aria-live="polite"></div>
           </div>
-          <div class="card">
+          <div class="card setup-alt">
+            <h3>Can't connect from work?</h3>
+            <p class="card-sub">Some company networks block the Cloudflare relay used for live data. Two easy ways round it:</p>
+            <ol class="altlist">
+              <li><b>Just use the copy from GitHub.</b> It is refreshed every 2 hours, so it is never far behind. Nothing to set up: unlock it with your passphrase.</li>
+              <li><b>Live data from your own computer.</b> In the project folder run <code>npm start</code>, then open <a href="http://localhost:8787" target="_blank" rel="noopener">http://localhost:8787</a>. The relay URL fills itself in.</li>
+            </ol>
+          </div>
+          <div class="card setup-snap">
             <h3>Published snapshot</h3>
-            <div id="snapInfo" class="hint">Checking…</div>
+            <p class="card-sub">The copy of ENTSO-E data that GitHub downloads (fully every morning, the last few days every 2 hours), so pages open fast without a token.</p>
+            <div id="snapInfo" class="snapinfo">Checking…</div>
           </div>
-          <div class="card prose">
-            <h3>One-time setup</h3>
+          <details class="card prose setup-steps">
+            <summary><h3>One-time setup (for the owner of this dashboard)</h3></summary>
             <ol>
               <li><b>Relay (Cloudflare Worker).</b> Deployed at <code>entsoe-relay.stefano-jiang97.workers.dev</code> and pre-filled above. To update it, see the README.</li>
-              <li><b>Daily snapshot (GitHub Actions).</b> With the <code>ENTSOE_API_KEY</code> repository secret set, a daily workflow downloads the zones in <code>snapshot.config.json</code>. Data on ENTSO-E's free re-use list (cross-border physical flows, imbalance prices and volumes, CC BY 4.0; GB interconnectors excluded) is published openly. Prices, load, generation, capacity and reservoirs are only stored <b>encrypted</b> (AES-256) with the <code>SNAPSHOT_PASSPHRASE</code> secret: they are for your own use, so keep the passphrase to yourself.</li>
+              <li><b>Snapshot (GitHub Actions).</b> With the <code>ENTSOE_API_KEY</code> repository secret set, a scheduled workflow downloads the zones in <code>snapshot.config.json</code>. Data on ENTSO-E's free re-use list (cross-border physical flows, imbalance prices and volumes, CC BY 4.0; GB interconnectors excluded) is published openly. Prices, load, generation, capacity and reservoirs are only stored <b>encrypted</b> (AES-256) with the <code>SNAPSHOT_PASSPHRASE</code> secret: they are for your own use, so keep the passphrase to yourself.</li>
             </ol>
-            <p class="hint">Data: ENTSO-E Transparency Platform. Items on ENTSO-E's List of Data Available for Free Re-use are CC BY 4.0 (credit ENTSO-E, say if you changed the data). Other items, including day-ahead prices (owned by the power exchanges), actual load and generation per type, are fine for your own analysis but need the primary data owner's agreement before you republish them.</p>
-          </div>
+            <p class="vnote">Data: ENTSO-E Transparency Platform. Items on ENTSO-E's List of Data Available for Free Re-use are CC BY 4.0 (credit ENTSO-E, say if you changed the data). Other items, including day-ahead prices (owned by the power exchanges), actual load and generation per type, are fine for your own analysis but need the primary data owner's agreement before you republish them.</p>
+          </details>
         </div>
       </section>
     </main>

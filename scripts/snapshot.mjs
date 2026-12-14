@@ -13,6 +13,9 @@ import { DAY } from '../js/core/time.js';
 import { newHeader, unlock, encryptBytes, decryptBytes } from '../js/core/crypto.js';
 
 const SETTLED_AFTER = 5 * DAY;
+// SNAPSHOT_RECENT=1: quick refresh of the last days only (run every couple of hours, so the
+// site has near-live data without any relay). The daily full run does the backfill.
+const RECENT = process.env.SNAPSHOT_RECENT === '1';
 const cfg = JSON.parse(await readFile('snapshot.config.json', 'utf8'));
 const token = process.env.ENTSOE_API_KEY;
 const passphrase = process.env.SNAPSHOT_PASSPHRASE || '';
@@ -95,8 +98,9 @@ for (const area of cfg.areas) {
       const k = chunkKey(ds, area, ch.id);
       const fetched = manifest.chunks[k];
       const settled = fetched && fetched >= ch.end + SETTLED_AFTER;
-      const fresh = fetched && now - fetched < 20 * 3600_000;
+      const fresh = fetched && now - fetched < (RECENT ? 45 * 60_000 : 20 * 3600_000);
       if (settled || fresh) continue;
+      if (RECENT && ch.end < now - 3 * DAY) continue;
       jobs.push({ area, ds, ch, key: k, priv: privateDs.includes(ds), prio: ch.end > now - 40 * DAY ? 0 : 1 });
     }
   }

@@ -15,10 +15,13 @@ imbalance prices, with hourly detail across days, weeks or months.
   (Ctrl + wheel also zooms, the slider under the last panel pans).
 - **Units and resolution**: 15 min, hour, day, week, month; MW / GW (average power) or MWh / GWh / TWh
   (energy per interval). Times in the zone's local time, CET/CEST or UTC (DST days handled: 23/25-hour days).
-- **3D map**: above the charts, the zone as a column stacked by source (Generation mix colours) and animated
-  arcs for the flows with each neighbour (Cross-border colours). It always shows the hour under the pointer in the
-  charts (or the pinned hour), and its time strip uses the same margins as the charts so the cursor lines up.
-  ▶ plays through the period and moves the charts' cursor along. Click a neighbour to open it.
+- **3D map** (night style: dot-matrix land, neon borders, bloom): above the charts, the zone as light columns, one
+  per source (Generation mix colours), and animated fly lines for the flows with each neighbour (Cross-border
+  colours), with flags. Glass panels over the map show, for the same hour, production by source (renewable vs
+  fossil), production vs consumption with price and net imports, and the exchanges with neighbours.
+  There is one shared hour: the map follows the pointer (or the pinned hour), and a blue line marks the map's hour
+  on the time strip and on every chart. ▶ plays through the period (releasing any pin) and moves the charts along.
+  Click a neighbour to open it. Phones get a lighter version (no bloom); "reduce motion" stops the animations.
 - **Compare zones**: one metric (price, residual load, wind, renewable share, gas, net imports…) for up to
   8 zones, overlaid or one panel each, with a summary table.
 - **Heatmap**: hour of day × day for any metric.
@@ -31,7 +34,7 @@ imbalance prices, with hourly detail across days, weeks or months.
 
 ## How the data gets to the page
 
-The ENTSO-E API sends no CORS headers, so a browser page cannot read it directly. Two routes:
+The ENTSO-E API sends no CORS headers, so a browser page cannot read it directly. Three routes:
 
 1. **Live, through your relay** (any zone, any period): a tiny Cloudflare Worker (`worker/worker.js`)
    forwards requests to `web-api.tp.entsoe.eu`. You paste the relay URL and your API token in **Setup**;
@@ -50,6 +53,15 @@ The ENTSO-E API sends no CORS headers, so a browser page cannot read it directly
      for your own use (re-use rights for these items can't be sub-licensed).
 
    Everything lives on the `snapshot-data` branch, force-pushed each run, so the repository history doesn't grow.
+   Besides the daily full run, a quick run every 2 hours refreshes the last 3 days only, so the site has
+   near-live data with **no relay at all** (the page only talks to GitHub). Day-ahead prices are published
+   once a day, so for prices this is as fresh as live.
+3. **Local server, for networks that block Cloudflare** (`*.workers.dev`): `npm start` (Node 18+) serves the
+   dashboard at `http://localhost:8787` and relays its live requests from your own computer straight to
+   ENTSO-E (`scripts/local-relay.mjs`, no dependencies). Page and relay share one origin, so **Setup** fills
+   the relay URL in by itself; just paste your token. It listens on 127.0.0.1 only. Behind a company proxy,
+   start it with `NODE_USE_ENV_PROXY=1 npm start` (Node 22.21+/24, uses `HTTPS_PROXY`). The public site can
+   also use it: set Relay URL to `http://localhost:8787` (Chrome/Edge/Firefox).
 
 Loaded chunks (dataset × zone × month) are cached in the browser (IndexedDB). Settled months are reused;
 recent ones are refreshed.
@@ -114,12 +126,13 @@ No build step: plain ES modules, ECharts and SheetJS from jsDelivr, `vendor/ffla
 node tests/run.mjs                      # parser, resampling, analysis and crypto tests
 sh tests/snapshot_test.sh               # snapshot script end to end, mocked API (open vs encrypted)
 ENTSOE_API_KEY=... node scripts/snapshot.mjs
-python3 -m http.server                  # then open http://localhost:8000
+npm start                               # site + local relay at http://localhost:8787
 ```
 
 Zone shapes (`geo/zones.geojson`) are built from [Natural Earth](https://www.naturalearthdata.com) (public domain) by
 `scripts/build_zones.py`; sub-national zones (IT, DK, NO, SE) are approximated by grouping regions. The 3D map uses
-three.js from jsDelivr.
+three.js from jsDelivr. Flags in `vendor/flags/` come from [flag-icons](https://github.com/lipis/flag-icons) (MIT, see
+`vendor/flags/LICENSE`).
 
 Ideas taken from: entsoe-py (chunking, quirks), python-entsoe (namespaced datasets), entsoe-api-client
 (JS/zip handling), Transparency++ (forecast errors, data quality), Energy-Charts (fuel colours and stack order).
