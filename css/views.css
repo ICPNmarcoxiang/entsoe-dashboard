@@ -10,8 +10,8 @@
   box-shadow: 0 8px 24px color-mix(in srgb, var(--accent) 22%, transparent);
 }
 .vh-icon svg, .vempty-icon svg, .ev-icon svg, .showbtn svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.vhead h2 { margin: 0; font-size: 22px; font-weight: 500; letter-spacing: -.02em; line-height: 1.2; color: var(--text-primary); }
-.vhead p { margin: 3px 0 0; font-size: 13px; line-height: 1.5; color: var(--text-secondary); max-width: 760px; }
+.vhead h2 { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -.02em; line-height: 1.2; color: var(--text-primary); }
+.vhead p { margin: 3px 0 0; font-size: 13px; line-height: 1.5; color: var(--text-secondary); max-width: 72ch; }
 .vhead p b { color: var(--text-primary); font-weight: 600; }
 
 /* ---------- shared: control panel ---------- */
@@ -131,7 +131,7 @@ table.data tr.nodata-row td { color: var(--text-muted); }
 }
 .ev-icon svg { width: 20px; height: 20px; }
 .card.ev h3 { margin: 1px 0 3px; }
-.ev-sub { margin: 0; font-size: 12.5px; line-height: 1.55; color: var(--text-secondary); max-width: 780px; }
+.ev-sub { margin: 0; font-size: 12.5px; line-height: 1.55; color: var(--text-secondary); max-width: 72ch; }
 .ev-form { position: relative; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin: 16px 0 4px; }
 .ev-form .field { min-width: 150px; }
 .ev-form .field.num { width: 150px; min-width: 0; }
@@ -168,7 +168,7 @@ table.evt tr:hover td:last-child { background: var(--surface-2); }
 .stat-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(440px, 1fr)); gap: 12px; }
 .statcard h3 { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; margin-bottom: 14px; font-size: 16px; }
 .statcard h3 .ttl { display: inline-flex; align-items: center; gap: 9px; }
-.statcard h3 .ttl::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--panel, var(--accent)); box-shadow: 0 0 10px var(--panel, var(--accent)); }
+.statcard h3 .ttl::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--panel, var(--accent)); }
 .statcard h3 .sub { font-size: 12px; font-weight: 400; color: var(--text-muted); }
 .statcard .kpis { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin: 0; }
 .statcard .kpis + .kpis { margin-top: 8px; }

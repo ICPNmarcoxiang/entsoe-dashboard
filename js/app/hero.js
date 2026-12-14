@@ -55,6 +55,16 @@ function energy(mwh) {
   return `${fmtNum(mwh, 0)} MWh`;
 }
 
+// line icons (stroke follows the tile colour)
+const svg = d => `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+const ICON = {
+  price: svg('<path d="M17 6.5A6.5 6.5 0 1 0 17 17.5"/><path d="M4 10.5h9M4 13.5h9"/>'),
+  leaf: svg('<path d="M5 19c0-8 5-13 14-14 0 9-5 14-13 14"/><path d="M5 19 13 11"/>'),
+  plant: svg('<path d="M3 20h18M5 20V10l5 3V10l5 3V6h4v14"/>'),
+  peak: svg('<path d="M3 17l5-6 4 3 6-8"/><path d="M14 6h4v4"/>'),
+  swap: svg('<path d="M4 8h14l-3-3M20 16H6l3 3"/>'),
+};
+
 const tile = ({ cls = '', icon, color, label, value, unit = '', sub = '', spark = '', help = '', extra = '', period = '' }) => `
   <div class="tile ${cls}" style="--tile:${color}">
     <div class="tile-head"><span class="tile-icon" aria-hidden="true">${icon}</span><span class="tile-label">${label}</span>${help ? `<span class="help" data-help="${esc(help)}">?</span>` : ''}</div>
@@ -85,7 +95,7 @@ export function renderHero(host, frame, R, tz) {
     const priceId = R.cols.price ? 'price' : Object.keys(R.cols).find(id => id.startsWith('price:'));
     const neg = p.negHours > 0 ? ` · <b class="neg">${fmtNum(p.negHours, p.negHours < 10 ? 1 : 0)} h below zero</b>` : '';
     tiles.push(tileP({
-      icon: '€', color: '#7c8cff', label: 'Average price', value: fmtNum(p.base, 0), unit: (p.unit || '€/MWh').replace('EUR', '€'),
+      icon: ICON.price, color: '#7c8cff', label: 'Average price', value: fmtNum(p.base, 0), unit: (p.unit || '€/MWh').replace('EUR', '€'),
       sub: `from ${fmtNum(p.min, 0)} to ${fmtNum(p.max, 0)}${neg}`, spark: sparkline(col(priceId), '#7c8cff', { zero: p.min < 0 }),
       help: 'Average wholesale (day-ahead) price over the period, in euros per megawatt-hour. 100 €/MWh is 10 cents per kWh, before network costs and taxes.',
     }));
@@ -94,7 +104,7 @@ export function renderHero(host, frame, R, tz) {
   if (st.resShare && Number.isFinite(st.resShare.meanMW)) {
     const share = st.resShare.meanMW;
     tiles.push(tileP({
-      icon: '🌱', color: '#3ddc97', label: 'Renewables', value: fmtNum(share, 0), unit: '%',
+      icon: ICON.leaf, color: '#3ddc97', label: 'Renewables', value: fmtNum(share, 0), unit: '%',
       sub: `ranged ${fmtNum(st.resShare.minMW, 0)}–${fmtNum(st.resShare.maxMW, 0)} %`,
       extra: `<div class="meter"><span style="width:${Math.max(0, Math.min(100, share)).toFixed(1)}%"></span></div>`,
       spark: sparkline(col('share:res'), '#3ddc97'),
@@ -115,7 +125,7 @@ export function renderHero(host, frame, R, tz) {
     const second = groups[1];
     const bar = `<div class="mixbar">${groups.filter(([, s]) => s >= 0.5).map(([g, s]) => `<span style="width:${s.toFixed(2)}%;background:${GROUPS[g]?.color ?? '#aaa'}" title="${esc(g)}: ${fmtNum(s, 1)} %"></span>`).join('')}</div>`;
     tiles.push(tileP({
-      icon: '🏭', color: GROUPS[topName]?.color ?? '#e8892b', label: 'Main source', value: esc(topName), unit: `${fmtNum(topShare, 0)} %`,
+      icon: ICON.plant, color: GROUPS[topName]?.color ?? '#e8892b', label: 'Main source', value: esc(topName), unit: `${fmtNum(topShare, 0)} %`,
       sub: second ? `then ${esc(second[0])} ${fmtNum(second[1], 0)} %` : '', extra: bar, cls: 'tile-mix',
       help: 'The type of power plant that produced the most electricity in this period. The bar shows the whole mix.',
     }));
@@ -123,7 +133,7 @@ export function renderHero(host, frame, R, tz) {
 
   if (st.load) {
     tiles.push(tileP({
-      icon: '🏠', color: '#9aa6c4', label: 'Peak demand', value: fmtNum(st.load.maxMW / 1000, 1), unit: 'GW',
+      icon: ICON.peak, color: '#9aa6c4', label: 'Peak demand', value: fmtNum(st.load.maxMW / 1000, 1), unit: 'GW',
       sub: `${when(st.load.tMax)} · total ${energy(st.load.energyMWh)}`, spark: sparkline(col('load'), '#9aa6c4'),
       help: 'The highest electricity consumption in the period (average power in that interval), and the total energy consumed.',
     }));
@@ -133,7 +143,7 @@ export function renderHero(host, frame, R, tz) {
     const ni = st.netImport.energyMWh;
     const ofLoad = st.load?.energyMWh > 0 ? ` · ${fmtNum((100 * Math.abs(ni)) / st.load.energyMWh, 0)} % of demand` : '';
     tiles.push(tileP({
-      icon: '⇄', color: '#4f8dff', label: ni >= 0 ? 'Net imports' : 'Net exports', value: energy(Math.abs(ni)).split(' ')[0], unit: energy(Math.abs(ni)).split(' ')[1],
+      icon: ICON.swap, color: '#4f8dff', label: ni >= 0 ? 'Net imports' : 'Net exports', value: energy(Math.abs(ni)).split(' ')[0], unit: energy(Math.abs(ni)).split(' ')[1],
       sub: `${ni >= 0 ? 'more in than out' : 'more out than in'}${ofLoad}`, spark: sparkline(col('netflow:total'), '#4f8dff', { zero: true }),
       help: 'Electricity received from neighbouring zones minus electricity sent to them (physical flows). Above the dashed line = importing.',
     }));

@@ -54,9 +54,9 @@ function lineSeries(R, name, values, color, extra = {}) {
   const coarse = COARSE.has(R.res);
   const { lineStyle, glow, ...rest } = extra;
   // "glow": luminous line with a fading gradient under it (main single-series panels)
-  const glowStyle = glow && /^#/.test(color) ? { shadowBlur: 14, shadowColor: alpha(color, 0.75) } : {};
+  const glowStyle = glow && /^#/.test(color) ? {} : {};
   const glowArea = glow && /^#/.test(color) && typeof echarts !== 'undefined' && !rest.areaStyle
-    ? { areaStyle: { origin: 'start', color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [{ offset: 0, color: alpha(color, 0.32) }, { offset: 1, color: alpha(color, 0) }]) } } : {};
+    ? { areaStyle: { origin: 'start', color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [{ offset: 0, color: alpha(color, 0.14) }, { offset: 1, color: alpha(color, 0) }]) } } : {};
   return {
     name, type: 'line', data: pairs(R, values, { step: !coarse }), step: coarse ? false : 'end', showSymbol: false,
     symbolSize: 8, itemStyle: { color }, connectNulls: false, emphasis: { disabled: true },
@@ -129,7 +129,7 @@ export function baseOption(R, { unit, slider = false, legend = true, tooltipUnit
   return {
     animation: false,
     useUTC: true,
-    textStyle: { fontFamily: 'Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif' },
+    textStyle: { fontFamily: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif' },
     grid: compact
       ? { left: 50, right: 12, top: 22, bottom: (slider ? 62 : 24) + legendRow, containLabel: false }
       : { left: 70, right, top: 22, bottom: slider ? 62 : 24, containLabel: false },

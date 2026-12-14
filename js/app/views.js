@@ -18,7 +18,7 @@ let cmpCharts = [];
 let hmChart = null;
 let statChart = null;
 
-const FONT = 'Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 const TOOLTIP = () => ({
   backgroundColor: INK.tooltipBg, borderColor: INK.tooltipBorder, borderRadius: 12, padding: [7, 10],
   textStyle: { color: INK.primary, fontSize: 11 }, extraCssText: 'box-shadow:0 12px 32px rgba(0,0,0,.28);backdrop-filter:blur(8px);',
