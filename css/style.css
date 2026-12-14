@@ -512,7 +512,7 @@ img.flag { width: 16px; height: 12px; border-radius: 2px; object-fit: cover; fle
 .map-choro .mc-tabs button[aria-pressed="true"] { background: var(--accent); color: #fff; }
 .map-choro .mc-title { font-weight: 600; font-size: 12px; }
 .map-choro .mc-scale { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 8px; font-variant-numeric: tabular-nums; color: var(--text-secondary); }
-.map-choro .mc-bar { display: block; height: 6px; border-radius: 3px; box-shadow: 0 0 12px rgba(120, 160, 255, .45); animation: mcPulse 2.4s ease-in-out infinite; }
+.map-choro .mc-bar { display: block; height: 6px; border-radius: 3px; box-shadow: 0 0 12px rgba(120, 160, 255, .45); }
 @keyframes mcPulse { 50% { filter: brightness(1.25) saturate(1.2); box-shadow: 0 0 18px rgba(160, 120, 255, .6); } }
 @media (prefers-reduced-motion: reduce) { .map-choro .mc-bar { animation: none; } }
 .map-choro .mc-note { color: var(--text-muted); font-size: 10.5px; }
@@ -966,3 +966,9 @@ input[type="date"]::-webkit-calendar-picker-indicator { cursor: pointer; opacity
 /* map data credit (ODbL) */
 .map-attrib { position: absolute; z-index: 3; left: 50%; bottom: 4px; transform: translateX(-50%); font-size: 10px; color: var(--text-muted); text-decoration: none; opacity: .75; white-space: nowrap; }
 .map-attrib:hover { opacity: 1; text-decoration: underline; }
+
+/* speed: nothing over the live map blurs what is behind it (the blur was redone on every frame) */
+.map-stage .map-label, .map-stage .map-tip, .map-stage .hud-card, .map-stage .map-choro, .map-stage .tile, .map-head .map-ctrl, .map-reset { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+:root { --label-bg: rgba(10, 15, 34, .9); }
+:root[data-theme="light"] { --label-bg: rgba(255, 255, 255, .95); }
+.map-stage .map-label { box-shadow: 0 6px 16px rgba(0, 0, 0, .28); contain: layout paint; }

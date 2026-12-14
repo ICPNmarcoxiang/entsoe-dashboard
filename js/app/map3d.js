@@ -281,11 +281,16 @@ export class PowerMap {
           return;
         }
       }
+      this.pickEv = e;
+      if (this.pickRaf) return;
+      this.pickRaf = requestAnimationFrame(() => { this.pickRaf = 0; const ev = this.pickEv; if (!ev || drag?.moved) return; this.hoverAt(ev); });
+    });
+    this.hoverAt = e => {
       const key = this.pick(e);
       renderer.domElement.style.cursor = key && key !== this.area && AREA_BY_KEY[key] ? 'pointer' : 'grab';
       if (e.pointerType === 'mouse') this.setHover(key, e);
-    });
-    renderer.domElement.addEventListener('pointerleave', () => this.setHover(null));
+    };
+    renderer.domElement.addEventListener('pointerleave', () => { this.pickEv = null; this.setHover(null); });
 
     this.host.querySelector('.map-play').onclick = () => this.togglePlay();
     const mb = this.host.querySelector('.map-mode');
@@ -357,7 +362,7 @@ export class PowerMap {
       m.userData.baseMat ??= m.material;
       const pv = partVal.get(m.userData.part);
       if (!pv) { m.material = m.userData.baseMat; continue; }
-      const mat = m.userData.choroMat ??= fadeAtEdges(new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0.1 }));
+      const mat = m.userData.choroMat ??= fadeAtEdges(new THREE.MeshLambertMaterial({}));
       const tv = (pv.v - lo) / (hi - lo);
       const [r, g, b] = rampColor(S.stops, tv);
       const c = new THREE.Color().setRGB(r, g, b, THREE.SRGBColorSpace);
@@ -515,6 +520,7 @@ export class PowerMap {
     const w = this.canvasBox.clientWidth; const h = this.canvasBox.clientHeight;
     if (!w || !h) return;
     this.renderer.setSize(w, h, false);
+    this.cw = w; this.ch = h; this.obst = null;
     this.dirty = true;
     this.aspect = w / h;
     if (this.userView) this.applyCam({ x: this.camera.position.x, y: this.camera.position.y, h: this.camera.top }); // keep the user's view
@@ -657,9 +663,9 @@ export class PowerMap {
     }
     const b0 = this.proj([geoBox[0], geoBox[1]]); const b1 = this.proj([geoBox[2], geoBox[3]]);
     edgeFade.uBox.value = new THREE.Vector4(b0[0], b0[1], b1[0], b1[1]);
-    const landMat = fadeAtEdges(new THREE.MeshStandardMaterial({ color: M.land, roughness: 0.85, metalness: 0.1 }));
-    const nbMat = fadeAtEdges(new THREE.MeshStandardMaterial({ color: M.neighbour, roughness: 0.8, metalness: 0.1 }));
-    const plateMat = new THREE.MeshStandardMaterial({ color: M.plate, roughness: 0.5, emissive: M.plate, emissiveIntensity: night ? 0.35 : 0.2 });
+    const landMat = fadeAtEdges(new THREE.MeshLambertMaterial({ color: M.land }));
+    const nbMat = fadeAtEdges(new THREE.MeshLambertMaterial({ color: M.neighbour }));
+    const plateMat = new THREE.MeshLambertMaterial({ color: M.plate, emissive: M.plate, emissiveIntensity: night ? 0.35 : 0.2 });
     const keyOfPart = part => [...neighbourKeys].find(n => partsOf(n).includes(part)) ?? part;
     const seg = { edge: [], nb: [], zone: [], top: [] };
         for (const [key, f] of this.features) {
@@ -667,7 +673,9 @@ export class PowerMap {
       const isNb = neighbourParts.has(key);
       const shapes = this.shapesOf(f.geometry);
       if (!shapes.length) continue;
-      const mesh = new THREE.Mesh(new THREE.ExtrudeGeometry(shapes, { depth: BASE_H, bevelEnabled: false, curveSegments: 1 }), isMember ? plateMat : isNb ? nbMat : landMat);
+      const mesh = new THREE.Mesh(new THREE.ShapeGeometry(shapes, 1), isMember ? plateMat : isNb ? nbMat : landMat);
+      mesh.position.z = BASE_H;
+      mesh.geometry.computeBoundingBox();
       mesh.receiveShadow = true;
       mesh.userData.key = isMember ? this.area : keyOfPart(key);
       mesh.userData.part = key;
@@ -1120,7 +1128,7 @@ export class PowerMap {
     // ambient animation at ~30 fps; nothing when motion is reduced
     const now = performance.now();
     const moving = !this.reduceMotion && (this.fly || this.camTo || this.labelsMoving || this.hoverKey || now < (this.busyUntil || 0) || (this.arcs ?? []).some(A => A.live));
-    if (!this.dirty && (!moving || now - (this.lastRender || 0) < 40)) return;
+    if (!this.dirty && !moving) return;
     this.lastRender = now;
     this.dirty = false;
     const dt = Math.min(this.clock.getDelta(), 0.1);
@@ -1155,27 +1163,28 @@ export class PowerMap {
 
   // Labels follow their 3D anchor; the ones that would overlap are nudged apart (zone label first).
   placeLabels() {
-    const w = this.canvasBox.clientWidth; const h = this.canvasBox.clientHeight;
+    const w = this.cw ||= this.canvasBox.clientWidth; const h = this.ch ||= this.canvasBox.clientHeight; // sizes kept by resize(): no layout read per frame
     const now = performance.now(); const dt = Math.min(0.1, (now - (this.lastPlace || now)) / 1000); this.lastPlace = now;
     const ease = this.reduceMotion ? 1 : 1 - Math.exp(-dt * 9);
     let moving = false;
     const v = new THREE.Vector3();
-    const placed = [];
-    // the glass panels over the map are obstacles too
-    const hud = this.host.querySelector('.map-side') ?? this.host.querySelector('.map-hud');
-    if (hud && getComputedStyle(hud).position === 'absolute') {
+    // the glass panels over the map and the zone card are obstacles too (measured at most 3 times a second)
+    if (!this.obst || now - this.obstAt > 350) {
+      this.obstAt = now; this.obst = [];
       const sr = this.canvasBox.getBoundingClientRect();
-      for (const c of hud.querySelectorAll('.tile, .hero-period, .hud-card')) { const r = c.getBoundingClientRect(); placed.push({ x: r.left - sr.left, y: r.top - sr.top, w: r.width, h: r.height }); }
+      const add = el => { const r = el.getBoundingClientRect(); if (r.width) this.obst.push({ x: r.left - sr.left, y: r.top - sr.top, w: r.width, h: r.height }); };
+      const hud = this.host.querySelector('.map-side') ?? this.host.querySelector('.map-hud');
+      if (hud && getComputedStyle(hud).position === 'absolute') hud.querySelectorAll('.tile, .hero-period, .hud-card, .strip-card').forEach(add);
+      this.host.querySelectorAll('.map-choro:not([hidden]), .map-head').forEach(add);
+      if (this.zoneLabel?.el?.isConnected) add(this.zoneLabel.el);
     }
-    // the zone card and the hub are obstacles as well
-    const zr = this.zoneLabel?.el; const sr0 = this.canvasBox.getBoundingClientRect();
-    if (zr?.isConnected) { const r = zr.getBoundingClientRect(); placed.push({ x: r.left - sr0.left, y: r.top - sr0.top, w: r.width, h: r.height }); }
+    const placed = this.obst.slice();
     if (this.hub) { v.copy(this.hub.position).project(this.camera); const hx = ((v.x + 1) / 2) * w; const hy = ((1 - v.y) / 2) * h; placed.push({ x: hx - 22, y: hy - 22, w: 44, h: 44 }); }
     const hits = r => placed.some(q => r.x < q.x + q.w + 4 && r.x + r.w + 4 > q.x && r.y < q.y + q.h + 3 && r.y + r.h + 3 > q.y);
     for (const L of this.labelItems ?? []) {
       v.copy(L.pos).project(this.camera);
       const off = v.z > 1 || v.x < -1.1 || v.x > 1.1 || v.y < -1.1 || v.y > 1.1;
-      L.el.style.display = off ? 'none' : '';
+      if (L.off !== off) { L.el.style.display = off ? 'none' : ''; L.off = off; }
       if (off) { L.ox = undefined; continue; }
       if (!L.size?.[0]) L.size = [L.el.offsetWidth, L.el.offsetHeight];
       const [lw, lh] = L.size;
@@ -1201,7 +1210,8 @@ export class PowerMap {
       else { L.ox += (tx - L.ox) * ease; L.oy += (ty - L.oy) * ease; }
       if (Math.abs(tx - L.ox) > 0.5 || Math.abs(ty - L.oy) > 0.5) moving = true;
       const x = Math.min(Math.max(ax + L.ox, 4), w - lw - 4); const y = Math.min(Math.max(ay + L.oy, 4), h - lh - 4);
-      L.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+      const tr = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+      if (L.tr !== tr) { L.el.style.transform = tr; L.tr = tr; }
     }
     this.labelsMoving = moving;
   }
