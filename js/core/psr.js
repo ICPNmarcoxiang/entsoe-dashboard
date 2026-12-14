@@ -2,7 +2,7 @@
 export const PSR = {
   B14: { name: 'Nuclear', color: '#9c4fb8', order: 1, group: 'Nuclear' },
   B02: { name: 'Lignite', color: '#7a4b2a', order: 2, group: 'Coal' },
-  B05: { name: 'Hard coal', color: '#3d3d3d', order: 3, group: 'Coal' },
+  B05: { name: 'Hard coal', color: '#767676', order: 3, group: 'Coal' },
   B03: { name: 'Coal-derived gas', color: '#8d6e63', order: 4, group: 'Coal' },
   B04: { name: 'Fossil gas', color: '#e8892b', order: 5, group: 'Gas' },
   B06: { name: 'Oil', color: '#a33a2f', order: 6, group: 'Oil' },
@@ -47,7 +47,7 @@ export const OTHER_COLOR = '#9a9a9a';
 // Coarser fuel groups for a less crowded stack.
 export const GROUPS = {
   Nuclear: { color: '#9c4fb8', order: 1 },
-  Coal: { color: '#4a3b30', order: 2 },
+  Coal: { color: '#8a7564', order: 2 },
   Gas: { color: '#e8892b', order: 3 },
   Oil: { color: '#a33a2f', order: 4 },
   'Other fossil': { color: '#a1887f', order: 5 },

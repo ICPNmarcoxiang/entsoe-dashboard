@@ -3,8 +3,10 @@ import { PSR, GROUPS, PALETTE, OTHER_COLOR, psrOrder } from '../core/psr.js';
 import { AREA_BY_KEY } from '../core/areas.js';
 import { fmtNum } from './format.js';
 import { fmtLocal } from '../core/time.js';
+import { THEME, alpha } from './theme.js';
 
-export const INK = { primary: '#191919', secondary: '#5f6670', grid: '#eef0f3', axis: '#c9ccd2' };
+// Chart ink follows the active theme (theme.js mutates THEME in place).
+export const INK = THEME;
 const COARSE = new Set(['day', 'week', 'month', 'year']);
 
 // ---------- panel catalogue ----------
@@ -12,9 +14,9 @@ const COARSE = new Set(['day', 'week', 'month', 'year']);
 export const PANELS = [
   { id: 'gen', title: 'Generation mix', color: '#e8892b', datasets: o => ['gen', 'load', ...(o.imports ? [o.sched ? 'sched' : 'flows'] : [])], on: true,
     help: 'Which power plants produced the electricity, stacked by type (gas, nuclear, wind, solar…). The black line is total demand: any gap is filled by imports.' },
-  { id: 'price', title: 'Day-ahead price', color: '#b4471d', datasets: () => ['price'], on: true,
+  { id: 'price', title: 'Day-ahead price', color: '#7c8cff', datasets: () => ['price'], on: true,
     help: 'The wholesale price set each day for every hour of the next day, in euros per megawatt-hour. Prices can go below zero when there is more sun or wind than the grid needs.' },
-  { id: 'load', title: 'Load and residual load', color: '#191919', datasets: () => ['load', 'gen'], on: true,
+  { id: 'load', title: 'Load and residual load', color: '#c9cdd8', datasets: () => ['load', 'gen'], on: true,
     help: 'Load is how much electricity was consumed. Residual load is what is left after wind and solar: the part that other plants or imports must cover.' },
   { id: 'border', title: 'Cross-border net imports', color: '#257de0', datasets: o => [o.sched ? 'sched' : 'flows'], on: true,
     help: 'Electricity flowing in from (above zero) or out to (below zero) each neighbouring zone through the interconnectors.' },
@@ -50,18 +52,22 @@ function pairs(R, values, { step = true } = {}) {
 
 function lineSeries(R, name, values, color, extra = {}) {
   const coarse = COARSE.has(R.res);
-  const { lineStyle, ...rest } = extra;
+  const { lineStyle, glow, ...rest } = extra;
+  // "glow": luminous line with a fading gradient under it (main single-series panels)
+  const glowStyle = glow && /^#/.test(color) ? { shadowBlur: 14, shadowColor: alpha(color, 0.75) } : {};
+  const glowArea = glow && /^#/.test(color) && typeof echarts !== 'undefined' && !rest.areaStyle
+    ? { areaStyle: { origin: 'start', color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [{ offset: 0, color: alpha(color, 0.32) }, { offset: 1, color: alpha(color, 0) }]) } } : {};
   return {
     name, type: 'line', data: pairs(R, values, { step: !coarse }), step: coarse ? false : 'end', showSymbol: false,
     symbolSize: 8, itemStyle: { color }, connectNulls: false, emphasis: { disabled: true },
-    ...rest, lineStyle: { width: 2, color, ...(lineStyle || {}) },
+    ...glowArea, ...rest, lineStyle: { width: 2, color, ...glowStyle, ...(lineStyle || {}) },
   };
 }
 
 function stackSeries(R, name, values, color, stack) {
   const coarse = COARSE.has(R.res);
   if (coarse) {
-    return { name, type: 'bar', stack, data: pairs(R, values, { step: false }), itemStyle: { color, borderColor: '#fff', borderWidth: 0.5 }, barCategoryGap: '8%', stackStrategy: 'samesign', emphasis: { disabled: true } };
+    return { name, type: 'bar', stack, data: pairs(R, values, { step: false }), itemStyle: { color, borderColor: INK.bg, borderWidth: 0.5 }, barCategoryGap: '8%', stackStrategy: 'samesign', emphasis: { disabled: true } };
   }
   return {
     name, type: 'line', stack, stackStrategy: 'samesign', step: 'end', showSymbol: false, data: pairs(R, values),
@@ -130,8 +136,8 @@ export function baseOption(R, { unit, slider = false, legend = true, tooltipUnit
     legend: legendOpt,
     tooltip: {
       trigger: 'axis', confine: true, axisPointer: { type: 'line', lineStyle: { color: '#8a8f98', width: 1 } },
-      backgroundColor: 'rgba(255,255,255,0.98)', borderColor: '#e3e6ec', borderRadius: 10, textStyle: { color: INK.primary, fontSize: 11 },
-      padding: [7, 10], extraCssText: 'box-shadow:0 8px 24px rgba(16,24,40,.12);',
+      backgroundColor: INK.tooltipBg, borderColor: INK.tooltipBorder, borderRadius: 12, textStyle: { color: INK.primary, fontSize: 11 },
+      padding: [7, 10], extraCssText: 'box-shadow:0 12px 32px rgba(0,0,0,.28);backdrop-filter:blur(8px);',
       position: tooltipPosition(),
       formatter: tooltipFormatter(R, tooltipUnits || (() => unit)),
     },
@@ -148,7 +154,7 @@ export function baseOption(R, { unit, slider = false, legend = true, tooltipUnit
     },
     dataZoom: [
       { type: 'inside', filterMode: 'none', zoomOnMouseWheel: 'ctrl', moveOnMouseWheel: false, moveOnMouseMove: false },
-      ...(slider ? [{ type: 'slider', filterMode: 'none', height: 22, bottom: 8 + legendRow, fillerColor: 'rgba(37,125,224,.12)', handleStyle: { color: '#fff', borderColor: '#257de0' }, moveHandleStyle: { color: '#257de0', opacity: 0.25 }, dataBackground: { lineStyle: { color: '#9cc0ea' }, areaStyle: { color: '#d6e6f8' } }, borderColor: INK.axis, textStyle: { color: INK.secondary, fontSize: 10 }, labelFormatter: v => fmtLocal(v, R.res === '15min' ? 'hour' : R.res) }] : []),
+      ...(slider ? [{ type: 'slider', filterMode: 'none', height: 22, bottom: 8 + legendRow, fillerColor: alpha(INK.accent, 0.14), handleStyle: { color: INK.bg, borderColor: INK.accent }, moveHandleStyle: { color: INK.accent, opacity: 0.3 }, dataBackground: { lineStyle: { color: alpha(INK.accent, 0.5) }, areaStyle: { color: alpha(INK.accent, 0.12) } }, selectedDataBackground: { lineStyle: { color: INK.accent }, areaStyle: { color: alpha(INK.accent, 0.25) } }, borderColor: INK.axis, textStyle: { color: INK.secondary, fontSize: 10 }, labelFormatter: v => fmtLocal(v, R.res === '15min' ? 'hour' : R.res) }] : []),
     ],
     series: [],
   };
@@ -237,13 +243,13 @@ export function buildPanel(panelId, R, frame, opts) {
       if (!c('price')) return null;
       const opt = baseOption(R, { unit: c('price').unit, slider: opts.slider, legend: false });
       const p = v('price');
-      const s = lineSeries(R, c('price').label, p, '#b4471d', { markLine: zeroLine() });
+      const s = lineSeries(R, c('price').label, p, INK.price, { markLine: zeroLine(), glow: true });
       const negVals = Float64Array.from(p, x => (x < 0 ? x : NaN));
-      const neg = lineSeries(R, 'Negative price', negVals, '#257de0', { areaStyle: { color: '#257de0', opacity: 0.35, origin: 0 }, lineStyle: { width: 0 }, tooltip: { show: false } });
+      const neg = lineSeries(R, 'Negative price', negVals, INK.negative, { areaStyle: { color: INK.negative, opacity: 0.4, origin: 0 }, lineStyle: { width: 0 }, tooltip: { show: false } });
       opt.series = [neg, s];
       opt.tooltip.formatter = ((f) => ps => f(ps.filter(x => x.seriesName !== 'Negative price')))(opt.tooltip.formatter);
       opt.yAxis.scale = true;
-      return { option: opt, ids: ['price'], sub: `${c('price').unit} · negative prices in blue${AREA_BY_KEY[area]?.priceKey ? ' · ' + c('price').label : ''}` };
+      return { option: opt, ids: ['price'], sub: `${c('price').unit} · negative prices in green${AREA_BY_KEY[area]?.priceKey ? ' · ' + c('price').label : ''}` };
     }
 
     case 'load': {
@@ -253,7 +259,7 @@ export function buildPanel(panelId, R, frame, opts) {
       const s = [lineSeries(R, 'Load', v('load'), INK.primary)];
       if (opts.fcst && c('load:fcst')) s.push(lineSeries(R, 'Load forecast', v('load:fcst'), '#6a4ce2', { lineStyle: { type: 'dashed', width: 1.5 } }));
       if (c('residual')) s.push(lineSeries(R, 'Residual load', v('residual'), '#f47230', { areaStyle: { color: '#f47230', opacity: 0.12 } }));
-      if (c('gen:vres')) s.push(lineSeries(R, 'Wind + solar', v('gen:vres'), '#00b894', { lineStyle: { width: 1.5 } }));
+      if (c('gen:vres')) s.push(lineSeries(R, 'Wind + solar', v('gen:vres'), '#3ddc97', { lineStyle: { width: 1.5 } }));
       opt.series = s;
       return { option: opt, ids: ['load', 'load:fcst', 'residual', 'gen:vres'].filter(c), sub: `${unit} · residual = load − wind − solar` };
     }
@@ -264,10 +270,10 @@ export function buildPanel(panelId, R, frame, opts) {
       const unit = unitOfCols(R, ids);
       const opt = baseOption(R, { unit, slider: opts.slider });
       const s = [];
-      if (c('gen:wind')) s.push(lineSeries(R, 'Wind', v('gen:wind'), '#16756b'));
-      if (opts.fcst && c('wsf:wind')) s.push(lineSeries(R, 'Wind forecast', v('wsf:wind'), '#16756b', { lineStyle: { type: 'dashed', width: 1.3 } }));
-      if (c('gen:solar')) s.push(lineSeries(R, 'Solar', v('gen:solar'), '#d99a00'));
-      if (opts.fcst && c('wsf:B16')) s.push(lineSeries(R, 'Solar forecast', v('wsf:B16'), '#d99a00', { lineStyle: { type: 'dashed', width: 1.3 } }));
+      if (c('gen:wind')) s.push(lineSeries(R, 'Wind', v('gen:wind'), '#2bb8a4', { glow: true }));
+      if (opts.fcst && c('wsf:wind')) s.push(lineSeries(R, 'Wind forecast', v('wsf:wind'), '#2bb8a4', { lineStyle: { type: 'dashed', width: 1.3 } }));
+      if (c('gen:solar')) s.push(lineSeries(R, 'Solar', v('gen:solar'), '#f2b51d', { glow: true }));
+      if (opts.fcst && c('wsf:B16')) s.push(lineSeries(R, 'Solar forecast', v('wsf:B16'), '#f2b51d', { lineStyle: { type: 'dashed', width: 1.3 } }));
       opt.series = s;
       return { option: opt, ids: ['gen:wind', 'wsf:wind', 'gen:solar', 'wsf:B16'].filter(c), sub: `${unit} · actual (solid) vs day-ahead forecast (dashed)` };
     }
@@ -276,7 +282,7 @@ export function buildPanel(panelId, R, frame, opts) {
       const ids = ['cf:wind', 'cf:solar', 'cf:vres'].filter(c);
       if (!ids.length) return null;
       const opt = baseOption(R, { unit: '%', slider: opts.slider });
-      const colors = { 'cf:wind': '#16756b', 'cf:solar': '#d99a00', 'cf:vres': '#257de0' };
+      const colors = { 'cf:wind': '#2bb8a4', 'cf:solar': '#f2b51d', 'cf:vres': '#5b7cff' };
       opt.series = ids.map(id => lineSeries(R, c(id).label.replace(' capacity factor', ''), v(id), colors[id], id === 'cf:vres' ? {
         markLine: { silent: true, symbol: 'none', lineStyle: { color: '#8a8f98', type: 'dashed' }, label: { formatter: `${opts.dfThreshold ?? 10} %`, color: INK.secondary, fontSize: 10 }, data: [{ yAxis: opts.dfThreshold ?? 10 }] },
       } : {}));
@@ -304,7 +310,7 @@ export function buildPanel(panelId, R, frame, opts) {
     case 'netpos': {
       if (!c('netpos')) return null;
       const opt = baseOption(R, { unit: c('netpos').unit, slider: opts.slider, legend: false });
-      opt.series = [lineSeries(R, 'Net position', v('netpos'), '#6a4ce2', { markLine: zeroLine(), areaStyle: { color: '#6a4ce2', opacity: 0.1 } })];
+      opt.series = [lineSeries(R, 'Net position', v('netpos'), '#8b7bff', { markLine: zeroLine(), glow: true })];
       return { option: opt, ids: ['netpos'], sub: `${c('netpos').unit} · + net export, − net import (day-ahead coupling)` };
     }
 
@@ -321,7 +327,7 @@ export function buildPanel(panelId, R, frame, opts) {
     case 'hydro': {
       if (!c('hydro')) return null;
       const opt = baseOption(R, { unit: c('hydro').unit, slider: opts.slider, legend: false });
-      opt.series = [lineSeries(R, 'Reservoir filling', v('hydro'), '#1f5fa8', { areaStyle: { color: '#1f5fa8', opacity: 0.12 } })];
+      opt.series = [lineSeries(R, 'Reservoir filling', v('hydro'), '#4f8dff', { glow: true })];
       return { option: opt, ids: ['hydro'], sub: `${c('hydro').unit} stored energy · weekly` };
     }
 
@@ -340,7 +346,7 @@ export function buildPanel(panelId, R, frame, opts) {
     case 'imbvol': {
       if (!c('imbvol')) return null;
       const opt = baseOption(R, { unit: c('imbvol').unit, slider: opts.slider, legend: false });
-      opt.series = [lineSeries(R, 'Imbalance volume', v('imbvol'), '#6a4ce2', { markLine: zeroLine(), areaStyle: { color: '#6a4ce2', opacity: 0.12 } })];
+      opt.series = [lineSeries(R, 'Imbalance volume', v('imbvol'), '#b8a6ff', { markLine: zeroLine(), glow: true })];
       return { option: opt, ids: ['imbvol'], sub: `${c('imbvol').unit} · + system surplus, − deficit` };
     }
     default: return null;

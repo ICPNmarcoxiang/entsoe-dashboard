@@ -5,6 +5,7 @@ import { localToUtc, tzOffset, DAY, fmtLocal } from '../core/time.js';
 import { PANELS, buildPanel, setPinned, isCompact, baseOption } from './charts.js';
 import { renderHero } from './hero.js';
 import { PowerMap } from './map3d.js';
+import { THEME, initTheme, setTheme } from './theme.js';
 import { Snapshot, loadSettings, makeLoader } from './sources.js';
 import { esc, el, download } from './format.js';
 import * as views from './views.js';
@@ -354,7 +355,7 @@ function renderExplorer() {
     box.querySelector('[data-a=csv]').onclick = () => panelCsv(p.title, R, b.ids);
     box.querySelector('[data-a=png]').onclick = () => {
       const a = document.createElement('a');
-      a.href = chart.getDataURL({ pixelRatio: 2, backgroundColor: '#fff' });
+      a.href = chart.getDataURL({ pixelRatio: 2, backgroundColor: THEME.bg });
       a.download = `${state.zone}_${p.id}_${state.from}_${state.to}.png`;
       a.click();
     };
@@ -412,9 +413,10 @@ function buildStrip(R, id) {
   opt.grid.top = 14; opt.grid.bottom = 20;
   opt.yAxis.splitNumber = 2; opt.yAxis.scale = true;
   opt.yAxis.name = '';
-  const color = id.startsWith('price') ? '#b4471d' : id === 'load' ? '#3d4148' : '#257de0';
+  const color = id.startsWith('price') ? THEME.price : id === 'load' ? THEME.secondary : '#4f8dff';
   const data = Array.from(col.values, (v, i) => [R.t[i], Number.isNaN(v) ? null : v]);
-  opt.series = [{ name: col.label, type: 'line', data, showSymbol: false, step: 'end', lineStyle: { width: 1.4, color }, itemStyle: { color }, areaStyle: { color, opacity: 0.08 } }];
+  opt.series = [{ name: col.label, type: 'line', data, showSymbol: false, step: 'end', lineStyle: { width: 1.6, color, shadowBlur: 10, shadowColor: color }, itemStyle: { color },
+    areaStyle: { origin: 'start', color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [{ offset: 0, color: color + '55' }, { offset: 1, color: color + '00' }]) } }];
   opt.tooltip.formatter = ps => `${fmtLocal(ps[0].value[0], R.res)} · <b>${col.label}</b> ${ps[0].value[1] === null ? '–' : ps[0].value[1].toFixed(1)} ${col.unit}`;
   return opt;
 }
@@ -458,6 +460,7 @@ function showPinned() {
 // The pinned hour is drawn as a fixed mark line on each chart (mouse movement can't hide it).
 const PIN_LINE = { symbol: 'none', silent: true, label: { show: false }, lineStyle: { color: '#3d4148', width: 1.2, type: 'dashed' } };
 function setPinLine(c, t) {
+  PIN_LINE.lineStyle.color = THEME.pin;
   const s0 = c.getOption().series?.[0];
   if (!s0) return;
   const ml = s0.markLine;
@@ -536,7 +539,19 @@ window.addEventListener('resize', () => {
   app.charts.forEach(c => c.resize()); views.resize();
 });
 
+function initThemeToggle() {
+  document.querySelectorAll('.theme-toggle [data-theme-set]').forEach(b => {
+    b.onclick = () => {
+      if (document.documentElement.dataset.theme === b.dataset.themeSet) return;
+      setTheme(b.dataset.themeSet);
+      renderCurrent(); // charts and the 3D map pick up the new colours
+    };
+  });
+}
+
 async function boot() {
+  initTheme();
+  initThemeToggle();
   readHash();
   initSidebar();
   initPanels();

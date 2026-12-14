@@ -6,6 +6,7 @@ import { AREA_BY_KEY } from '../core/areas.js';
 import { fmtLocal } from '../core/time.js';
 import { borderLayout } from './charts.js';
 import { fmtNum, esc } from './format.js';
+import { THEME } from './theme.js';
 
 // Bidding zones made of several shapes in geo/zones.geojson.
 const COMPOSITE = {
@@ -19,9 +20,6 @@ const COMPOSITE = {
 };
 const partsOf = key => COMPOSITE[key] ?? [key];
 
-const COL = {
-  land: 0xe9edf4, landEdge: 0xc5ccd8, member: 0xd5deec, neighbour: 0xdbe6f6, plate: 0x14294b, empty: 0x2a6fdb,
-};
 const BASE_H = 0.35;
 
 let THREE = null;
@@ -87,7 +85,8 @@ export class PowerMap {
     camera.up.set(0, 0, 1);
     this.camera = camera;
 
-    scene.add(new THREE.HemisphereLight(0xffffff, 0xc9d3e3, 1.6));
+    this.hemi = new THREE.HemisphereLight(0xffffff, 0xc9d3e3, 1.6);
+    scene.add(this.hemi);
     const sun = new THREE.DirectionalLight(0xffffff, 1.6);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
@@ -176,11 +175,14 @@ export class PowerMap {
 
     // land: every shape, zone parts and neighbours tinted
     this.pickables = [];
-    const landMat = new THREE.MeshStandardMaterial({ color: COL.land, roughness: 0.95 });
-    const nbMat = new THREE.MeshStandardMaterial({ color: COL.neighbour, roughness: 0.9 });
-    const plateMat = new THREE.MeshStandardMaterial({ color: COL.plate, roughness: 0.6 });
-    const edgeMat = new THREE.LineBasicMaterial({ color: COL.landEdge, transparent: true, opacity: 0.9 });
-    const nbEdgeMat = new THREE.LineBasicMaterial({ color: 0x8fa6c8 });
+    const M = THEME.map; // colours follow the dark/light theme
+    this.hemi.color.setHex(M.sky); this.hemi.groundColor.setHex(M.ground); this.hemi.intensity = M.hemi;
+    this.sun.intensity = M.sun;
+    const landMat = new THREE.MeshStandardMaterial({ color: M.land, roughness: 0.95 });
+    const nbMat = new THREE.MeshStandardMaterial({ color: M.neighbour, roughness: 0.9 });
+    const plateMat = new THREE.MeshStandardMaterial({ color: M.plate, roughness: 0.6, emissive: M.plate, emissiveIntensity: 0.25 });
+    const edgeMat = new THREE.LineBasicMaterial({ color: M.edge, transparent: true, opacity: 0.9 });
+    const nbEdgeMat = new THREE.LineBasicMaterial({ color: M.nbEdge });
     const keyOfPart = part => [...neighbourKeys].find(n => partsOf(n).includes(part)) ?? part;
     for (const [key, f] of this.features) {
       const isMember = members.includes(key);
@@ -208,7 +210,7 @@ export class PowerMap {
       return m;
     });
     if (!this.layers.length) {
-      const m = new THREE.Mesh(this.zoneGeom, new THREE.MeshStandardMaterial({ color: COL.empty, roughness: 0.5, transparent: true, opacity: 0.85 }));
+      const m = new THREE.Mesh(this.zoneGeom, new THREE.MeshStandardMaterial({ color: M.plate, roughness: 0.5, transparent: true, opacity: 0.85 }));
       m.position.z = BASE_H; m.scale.z = 1.2; m.castShadow = true;
       this.world.add(m);
     }
@@ -228,7 +230,7 @@ export class PowerMap {
         new THREE.Vector3(zc[0], zc[1], BASE_H + 0.1),
       );
       const color = new THREE.Color(layout.color[id] ?? OTHER_COLOR);
-      const tubeMat = new THREE.MeshStandardMaterial({ color, roughness: 0.4, transparent: true, opacity: 0.55, emissive: color, emissiveIntensity: 0.15 });
+      const tubeMat = new THREE.MeshStandardMaterial({ color, roughness: 0.4, transparent: true, opacity: 0.6, emissive: color, emissiveIntensity: THEME.map.hemi < 1.4 ? 0.55 : 0.15 });
       const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 48, 1, 8, false), tubeMat);
       this.world.add(tube);
       const dotMat = new THREE.MeshBasicMaterial({ color });

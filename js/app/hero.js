@@ -40,8 +40,10 @@ function sparkline(values, color, { zero = false } = {}) {
   const id = 'g' + Math.random().toString(36).slice(2, 8);
   return `<svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">
     <defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${color}" stop-opacity=".28"/><stop offset="1" stop-color="${color}" stop-opacity="0"/></linearGradient></defs>
+    <defs><filter id="${id}f" x="-10%" y="-50%" width="120%" height="200%"><feGaussianBlur stdDeviation="2.4"/></filter></defs>
     <path d="${area}" fill="url(#${id})"/>
-    ${zero ? `<line x1="0" x2="${W}" y1="${base.toFixed(1)}" y2="${base.toFixed(1)}" stroke="#c9ccd2" stroke-width=".8" stroke-dasharray="2 2" vector-effect="non-scaling-stroke"/>` : ''}
+    <path d="${line}" fill="none" stroke="${color}" stroke-width="3" opacity=".55" filter="url(#${id}f)" vector-effect="non-scaling-stroke"/>
+    ${zero ? `<line x1="0" x2="${W}" y1="${base.toFixed(1)}" y2="${base.toFixed(1)}" stroke="#7a8194" stroke-opacity=".6" stroke-width=".8" stroke-dasharray="2 2" vector-effect="non-scaling-stroke"/>` : ''}
     <path d="${line}" fill="none" stroke="${color}" stroke-width="1.6" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>
   </svg>`;
 }
@@ -75,8 +77,8 @@ export function renderHero(host, frame, R, tz) {
     const priceId = R.cols.price ? 'price' : Object.keys(R.cols).find(id => id.startsWith('price:'));
     const neg = p.negHours > 0 ? ` · <b class="neg">${fmtNum(p.negHours, p.negHours < 10 ? 1 : 0)} h below zero</b>` : '';
     tiles.push(tile({
-      icon: '€', color: '#b4471d', label: 'Average price', value: fmtNum(p.base, 0), unit: (p.unit || '€/MWh').replace('EUR', '€'),
-      sub: `from ${fmtNum(p.min, 0)} to ${fmtNum(p.max, 0)}${neg}`, spark: sparkline(col(priceId), '#b4471d', { zero: p.min < 0 }),
+      icon: '€', color: '#7c8cff', label: 'Average price', value: fmtNum(p.base, 0), unit: (p.unit || '€/MWh').replace('EUR', '€'),
+      sub: `from ${fmtNum(p.min, 0)} to ${fmtNum(p.max, 0)}${neg}`, spark: sparkline(col(priceId), '#7c8cff', { zero: p.min < 0 }),
       help: 'Average wholesale (day-ahead) price over the period, in euros per megawatt-hour. 100 €/MWh is 10 cents per kWh, before network costs and taxes.',
     }));
   }
@@ -84,10 +86,10 @@ export function renderHero(host, frame, R, tz) {
   if (st.resShare && Number.isFinite(st.resShare.meanMW)) {
     const share = st.resShare.meanMW;
     tiles.push(tile({
-      icon: '🌱', color: '#16a085', label: 'Renewables', value: fmtNum(share, 0), unit: '%',
+      icon: '🌱', color: '#3ddc97', label: 'Renewables', value: fmtNum(share, 0), unit: '%',
       sub: `ranged ${fmtNum(st.resShare.minMW, 0)}–${fmtNum(st.resShare.maxMW, 0)} %`,
       extra: `<div class="meter"><span style="width:${Math.max(0, Math.min(100, share)).toFixed(1)}%"></span></div>`,
-      spark: sparkline(col('share:res'), '#16a085'),
+      spark: sparkline(col('share:res'), '#3ddc97'),
       help: 'Share of generation from renewable sources (wind, solar, hydro, biomass, geothermal…), averaged over time.',
     }));
   }
@@ -113,8 +115,8 @@ export function renderHero(host, frame, R, tz) {
 
   if (st.load) {
     tiles.push(tile({
-      icon: '🏠', color: '#3d4148', label: 'Peak demand', value: fmtNum(st.load.maxMW / 1000, 1), unit: 'GW',
-      sub: `${when(st.load.tMax)} · total ${energy(st.load.energyMWh)}`, spark: sparkline(col('load'), '#3d4148'),
+      icon: '🏠', color: '#9aa6c4', label: 'Peak demand', value: fmtNum(st.load.maxMW / 1000, 1), unit: 'GW',
+      sub: `${when(st.load.tMax)} · total ${energy(st.load.energyMWh)}`, spark: sparkline(col('load'), '#9aa6c4'),
       help: 'The highest electricity consumption in the period (average power in that interval), and the total energy consumed.',
     }));
   }
@@ -123,8 +125,8 @@ export function renderHero(host, frame, R, tz) {
     const ni = st.netImport.energyMWh;
     const ofLoad = st.load?.energyMWh > 0 ? ` · ${fmtNum((100 * Math.abs(ni)) / st.load.energyMWh, 0)} % of demand` : '';
     tiles.push(tile({
-      icon: '⇄', color: '#257de0', label: ni >= 0 ? 'Net imports' : 'Net exports', value: energy(Math.abs(ni)).split(' ')[0], unit: energy(Math.abs(ni)).split(' ')[1],
-      sub: `${ni >= 0 ? 'more in than out' : 'more out than in'}${ofLoad}`, spark: sparkline(col('netflow:total'), '#257de0', { zero: true }),
+      icon: '⇄', color: '#4f8dff', label: ni >= 0 ? 'Net imports' : 'Net exports', value: energy(Math.abs(ni)).split(' ')[0], unit: energy(Math.abs(ni)).split(' ')[1],
+      sub: `${ni >= 0 ? 'more in than out' : 'more out than in'}${ofLoad}`, spark: sparkline(col('netflow:total'), '#4f8dff', { zero: true }),
       help: 'Electricity received from neighbouring zones minus electricity sent to them (physical flows). Above the dashed line = importing.',
     }));
   }

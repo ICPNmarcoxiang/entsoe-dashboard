@@ -229,16 +229,16 @@ function renderHeatmap() {
     textStyle: { fontFamily: 'Inter, system-ui, sans-serif' },
     grid: { left: 54, right: 90, top: 30, bottom: 70 },
     title: { text: `${METRICS[metric].label} · ${areaLabel(state.zone)} · hour of day in ${tz}`, left: 8, top: 4, textStyle: { fontSize: 13, color: INK.primary } },
-    tooltip: { formatter: p => `${days[p.value[0]]} ${String(p.value[1]).padStart(2, '0')}:00<br><b>${fmtNum(p.value[2])}</b> ${esc(col.unit)}` },
+    tooltip: { backgroundColor: INK.tooltipBg, borderColor: INK.tooltipBorder, textStyle: { color: INK.primary }, formatter: p => `${days[p.value[0]]} ${String(p.value[1]).padStart(2, '0')}:00<br><b>${fmtNum(p.value[2])}</b> ${esc(col.unit)}` },
     xAxis: { type: 'category', data: days, axisLabel: { color: INK.secondary, fontSize: 10, hideOverlap: true }, splitArea: { show: false } },
     yAxis: { type: 'category', data: Array.from({ length: 24 }, (_, h) => String(h).padStart(2, '0')), inverse: true, axisLabel: { color: INK.secondary, fontSize: 10 } },
     visualMap: {
       min: diverging ? -M : lo, max: diverging ? M : hi, calculable: true, orient: 'vertical', right: 8, top: 'middle', itemHeight: 220,
       text: [col.unit, ''], textStyle: { color: INK.secondary, fontSize: 11 },
-      inRange: { color: diverging ? ['#1d5fb0', '#8fbaf0', '#f2f2f2', '#f6a77a', '#b4471d'] : ['#fdf1e6', '#f9c79f', '#f2894b', '#c4511c', '#6e2207'] },
+      inRange: { color: diverging ? INK.heatDiv : INK.heatSeq },
     },
-    dataZoom: [{ type: 'slider', xAxisIndex: 0, height: 18, bottom: 16 }],
-    series: [{ type: 'heatmap', data, progressive: 5000, emphasis: { itemStyle: { borderColor: '#191919', borderWidth: 1 } } }],
+    dataZoom: [{ type: 'slider', xAxisIndex: 0, height: 18, bottom: 16, borderColor: INK.axis, textStyle: { color: INK.secondary } }],
+    series: [{ type: 'heatmap', data, progressive: 5000, emphasis: { itemStyle: { borderColor: INK.primary, borderWidth: 1 } } }],
   });
 }
 
@@ -346,10 +346,10 @@ function renderStats() {
     statChart.setOption({
       animation: false, textStyle: { fontFamily: 'Inter, system-ui, sans-serif' },
       grid: { left: 150, right: 60, top: 10, bottom: 24 },
-      tooltip: { trigger: 'item', formatter: q => `${esc(q.name)}: <b>${E(q.value * es)}</b> ${eu} (${fmtNum(bars[q.dataIndex].share, 1)} %)` },
+      tooltip: { trigger: 'item', backgroundColor: INK.tooltipBg, borderColor: INK.tooltipBorder, textStyle: { color: INK.primary }, formatter: q => `${esc(q.name)}: <b>${E(q.value * es)}</b> ${eu} (${fmtNum(bars[q.dataIndex].share, 1)} %)` },
       xAxis: { type: 'value', name: eu, nameTextStyle: { color: INK.secondary }, axisLabel: { color: INK.secondary }, splitLine: { lineStyle: { color: INK.grid } } },
       yAxis: { type: 'category', inverse: true, data: bars.map(g => g.name), axisLabel: { color: INK.primary, fontSize: 11 }, axisTick: { show: false }, axisLine: { show: false } },
-      series: [{ type: 'bar', barWidth: '60%', data: bars.map(g => ({ value: g.energyMWh / es, itemStyle: { color: PSR[g.psr]?.color ?? '#888', borderRadius: [0, 4, 4, 0] } })),
+      series: [{ type: 'bar', barWidth: '60%', data: bars.map(g => ({ value: g.energyMWh / es, itemStyle: { color: PSR[g.psr]?.color ?? '#888', borderRadius: [0, 6, 6, 0] } })),
         label: { show: true, position: 'right', color: INK.primary, fontSize: 11, formatter: q => `${fmtNum(bars[q.dataIndex].share, 1)} %` } }],
     });
   }
