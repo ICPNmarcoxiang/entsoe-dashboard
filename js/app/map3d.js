@@ -9,7 +9,7 @@ import { fmtNum, esc } from './format.js';
 import { THEME } from './theme.js';
 import { renderHud, readable, morph } from './maphud.js';
 import { flagImg } from './flags.js';
-import { partsOf, outerRuns, CHORO, rampColor, choroValue, placeName, loadGeo, ringArea, ringCentroid, polygonsOf } from './mapgeo.js';
+import { partsOf, CHORO, rampColor, choroValue, placeName, loadGeo, ringArea, ringCentroid, polygonsOf } from './mapgeo.js';
 
 
 const BASE_H = 0.05; // land is a thin flat plate
@@ -73,24 +73,6 @@ function stripAlong(pts, width, raw = false) {
   return g;
 }
 
-// glowing border of a coloured zone (one material per zone: its colour)
-function choroGlowMat(THREE) {
-  return new THREE.ShaderMaterial({
-    uniforms: { uColor: { value: new THREE.Color() }, uNight: { value: 1 } },
-    vertexShader: `varying vec2 vUv;
-      void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-    fragmentShader: `uniform vec3 uColor; uniform float uNight; varying vec2 vUv;
-      void main() {
-        float k = abs(vUv.y - 0.5) * 2.0;
-        float core = exp(-k * k * 22.0); float halo = exp(-k * k * 2.6);
-        vec3 c = mix(uColor, vec3(1.0), core * 0.3 * uNight);
-        float a = (core * 0.9 + halo * 0.3) * mix(0.75, 1.0, uNight);
-        gl_FragColor = vec4(c, a);
-        #include <colorspace_fragment>
-      }`,
-    transparent: true, depthWrite: false,
-  });
-}
 
 
 
@@ -278,7 +260,6 @@ export class PowerMap {
       if (fresh) { mat.color.copy(mat.userData.to.color); mat.emissive.copy(c); }
       m.material = mat;
     }
-    this.updateChoroGlow(partVal, S, lo, hi, night);
     // legend
     const box = this.host.querySelector('.map-choro'); if (!box) return;
     box.hidden = false;
@@ -304,41 +285,8 @@ export class PowerMap {
     this.dirty = true;
   }
 
-  /** Neon borders round every coloured zone: they glow and pulse, faster where the value is more extreme. */
-  updateChoroGlow(partVal, S, lo, hi, night) {
-    const G = this.choroGlow ??= { group: new THREE.Group(), parts: new Map() };
-    if (!G.group.parent) this.world.add(G.group);
-    const V = THREE.Vector3;
-    for (const [part, e] of G.parts) if (!partVal.has(part)) e.group.visible = false;
-    for (const [part, pv] of partVal) {
-      let e = G.parts.get(part);
-      if (!e) {
-        const feat = this.features.get(part); if (!feat) continue;
-        const mat = choroGlowMat(THREE);
-        const group = new THREE.Group();
-        const mates = [...partVal].filter(([, q]) => q.z === pv.z).map(([k]) => this.features.get(k)?.geometry).filter(Boolean);
-        for (const ring of outerRuns(feat.geometry, mates)) {
-          const pts = ring.map(p => { const q = this.proj(p); return new V(q[0], q[1], BASE_H + 0.015); });
-          const band = new THREE.Mesh(stripAlong(pts, this.u * (night ? 0.5 : 0.24), true), mat);
-          band.renderOrder = 15; group.add(band);
-        }
-        e = { group, mat }; G.parts.set(part, e); G.group.add(group);
-      }
-      const tv = (pv.v - lo) / (hi - lo);
-      const [r, g, b] = rampColor(S.stops, tv);
-      const U = e.mat.uniforms;
-      e.to ??= new THREE.Color();
-      e.to.setRGB(r, g, b, THREE.SRGBColorSpace);
-      if (!e.shown) { U.uColor.value.copy(e.to); e.shown = true; }
-      U.uNight.value = night ? 1 : 0;
-      e.mat.blending = night ? THREE.AdditiveBlending : THREE.NormalBlending;
-      e.group.visible = true;
-    }
-  }
   tickChoro(t, dt = 0.04) {
-    const G = this.choroGlow; if (!G) return;
     const k = this.reduceMotion ? 1 : 1 - Math.exp(-dt * 7); // colours glide to their new value
-    for (const e of G.parts.values()) if (e.group.visible && e.to) e.mat.uniforms.uColor.value.lerp(e.to, k);
     const night = THEME.map.bloom > 0;
     for (const m of this.pickables ?? []) {
       if (m.material !== m.userData.choroMat) continue;
@@ -347,7 +295,7 @@ export class PowerMap {
     }
   }
 
-  // ---------- hover: the country under the mouse lights up, a spark runs along its border ----------
+  // ---------- hover: the country under the mouse lights up ----------
   setHover(key, e) {
     const tip = this.tip ??= Object.assign(document.createElement('div'), { className: 'map-tip' });
     if (!tip.isConnected) this.labels.appendChild(tip);
@@ -377,44 +325,15 @@ export class PowerMap {
     const meshes = (this.pickables ?? []).filter(o => o.userData.key === key && !o.userData.viz);
     for (const m of meshes) { const f = new THREE.Mesh(m.geometry, fillMat); f.position.z = 0.004; f.renderOrder = 20; f.userData.shared = true; group.add(f); }
     this.hoverMeshes = meshes.length;
-    // border: a band of light along it, with a spark running round
-    const lineMat = new THREE.ShaderMaterial({
-      uniforms: { uColor: { value: accent }, uT: { value: 0 }, uFade: { value: 0 }, uLen: { value: this.u * 10 }, uNight: { value: night ? 1 : 0 } },
-      vertexShader: `varying vec2 vUv;
-        void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-      fragmentShader: `uniform vec3 uColor; uniform float uT; uniform float uFade; uniform float uLen; uniform float uNight; varying vec2 vUv;
-        void main() {
-          float k = abs(vUv.y - 0.5) * 2.0;
-          float core = exp(-k * k * 18.0); float halo = exp(-k * k * 3.0) * 0.35;
-          float ph = fract(vUv.x / uLen - uT * 0.4);
-          float spark = pow(ph, 14.0);
-          vec3 c = mix(uColor, vec3(1.0), spark * 0.85 + core * 0.25 * uNight);
-          gl_FragColor = vec4(c, (core * (0.75 + 0.25 * spark) + halo * (1.0 + 2.0 * spark)) * uFade);
-          #include <colorspace_fragment>
-        }`,
-      transparent: true, depthWrite: false, blending: night ? THREE.AdditiveBlending : THREE.NormalBlending,
-    });
-    const V = THREE.Vector3;
-    const hg = [...new Set(meshes.map(m => m.userData.part))].map(k => this.features.get(k)?.geometry).filter(Boolean);
-    for (const geom of hg) {
-      for (const ring of outerRuns(geom, hg)) {
-        const pts = ring.map(p => { const q = this.proj(p); return new V(q[0], q[1], BASE_H + 0.02); });
-        const band = new THREE.Mesh(stripAlong(pts, this.u * (night ? 0.42 : 0.22), true), lineMat);
-        band.renderOrder = 21;
-        group.add(band);
-      }
-    }
     this.world.add(group);
-    this.hover = { group, fillMat, lineMat, t0: performance.now(), night };
+    this.hover = { group, fillMat, t0: performance.now(), night };
   }
 
   tickHover(t) {
     const H = this.hover; if (!H) return;
     const e = Math.min(1, (performance.now() - H.t0) / 260);
     const ease = 1 - (1 - e) ** 3;
-    H.fillMat.opacity = ease * ((H.night ? 0.2 : 0.22) + (this.reduceMotion ? 0 : 0.05 * Math.sin(t * 3)));
-    H.lineMat.uniforms.uFade.value = ease;
-    H.lineMat.uniforms.uT.value = this.reduceMotion ? 0 : t;
+    H.fillMat.opacity = ease * (H.night ? 0.2 : 0.22);
     if (e < 1) this.dirty = true;
   }
 
@@ -1040,7 +959,7 @@ export class PowerMap {
     if (this.pendingT !== undefined) this.applyTime();
     // draw at the screen's rate while something moves, nothing while the map is still
     const now = performance.now();
-    const moving = !this.reduceMotion && (this.fly || this.camTo || this.labelsMoving || this.hoverKey || now < (this.busyUntil || 0) || (this.arcs ?? []).some(A => A.live));
+    const moving = !this.reduceMotion && (this.fly || this.camTo || this.labelsMoving || now < (this.busyUntil || 0) || (this.arcs ?? []).some(A => A.live));
     if (!this.dirty && !moving) return;
     this.lastRender = now;
     this.dirty = false;
@@ -1134,7 +1053,6 @@ export class PowerMap {
     this.world?.clear();
     this.arcs = [];
     this.hub = null;
-    this.choroGlow = null;
     this.viz = null;
     this.layers = [];
   }

@@ -10,9 +10,9 @@ old zone covers goes to the nearest zone, cell by cell. That keeps every border,
 
   pip install shapely
   python3 scripts/build_world_osm.py OSM_map.geo.json OLD_zones.geojson OUT_raw.geojson
-  npx mapshaper OUT_raw.geojson snap snap-interval=0.002 -clean gap-fill-area=20km2 -simplify 5% keep-shapes \
-      -filter-islands min-area=6km2 -o topo.json format=topojson no-quantization
-  python3 scripts/smooth_topo.py topo.json geo/zones.geojson   # rounded curves, shared borders stay shared
+  npx mapshaper OUT_raw.geojson snap snap-interval=0.002 -clean gap-fill-area=20km2 -simplify 25% keep-shapes \
+      -filter-islands min-area=4km2 -o topo.json format=topojson no-quantization
+  python3 scripts/smooth_topo.py topo.json geo/zones.geojson 0 0   # OSM detail kept (0 = no smoothing passes)
 """
 import json
 import sys

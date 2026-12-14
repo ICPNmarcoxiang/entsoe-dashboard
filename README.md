@@ -145,7 +145,7 @@ Zone and country shapes (`geo/zones.geojson`) come from OpenStreetMap: the
 [geo-maps countries-land-1km](https://github.com/simonepri/geo-maps) borders, © OpenStreetMap contributors, under the
 [ODbL](https://opendatacommons.org/licenses/odbl/1.0/). `scripts/build_world_osm.py` cuts the countries split into
 several bidding zones (IT, DK, NO, SE, GB/Northern Ireland, RU/Kaliningrad) along the earlier zone shapes (first built from
-[Natural Earth](https://www.naturalearthdata.com) by `scripts/build_zones.py`), then mapshaper simplifies the result. The map is drawn with
+[Natural Earth](https://www.naturalearthdata.com) by `scripts/build_zones.py`), then mapshaper simplifies the result (shared borders kept shared) and `scripts/smooth_topo.py` writes the GeoJSON. The map is drawn with
 three.js from jsDelivr. Flags in `vendor/flags/` come from [flag-icons](https://github.com/lipis/flag-icons) (MIT, see
 `vendor/flags/LICENSE`).
 
