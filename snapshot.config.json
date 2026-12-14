@@ -5,6 +5,12 @@
     "FR",
     "IT",
     "IT_NORD",
+    "IT_CNOR",
+    "IT_CSUD",
+    "IT_SUD",
+    "IT_CALA",
+    "IT_SICI",
+    "IT_SARD",
     "ES",
     "NL"
   ],
@@ -28,6 +34,6 @@
     "TR",
     "UA"
   ],
-  "from": "2024-01",
+  "from": "2019-01",
   "maxMinutesPerRun": 45
 }

@@ -4,6 +4,7 @@ import { resample } from '../core/frame.js';
 import { localToUtc, tzOffset, DAY, fmtLocal, fmtRange } from '../core/time.js';
 import { PANELS, buildPanel, setPinned, isCompact, baseOption } from './charts.js';
 import { renderHero } from './hero.js';
+import { orderIds, csvWide, defaultCsvStyle } from './export.js';
 import { PowerMap } from './map3d.js';
 import { THEME, initTheme, setTheme } from './theme.js';
 import { flagImg } from './flags.js';
@@ -575,15 +576,10 @@ function showPinNote(label) {
 }
 
 function panelCsv(title, R, ids) {
-  const cols = ids.filter(id => R.cols[id]);
-  const head = ['time_local', 'time_utc', ...cols.map(id => `${R.cols[id].label} [${R.cols[id].unit}]`)];
-  const lines = [head.map(csvCell).join(',')];
-  for (let i = 0; i < R.t.length; i++) {
-    lines.push([fmtLocal(R.t[i], R.res === 'month' || R.res === 'year' ? R.res : 'hour'), new Date(R.tUtc[i]).toISOString(), ...cols.map(id => {
-      const v = R.cols[id].values[i]; return Number.isNaN(v) ? '' : +v.toFixed(3);
-    })].map(csvCell).join(','));
-  }
-  download(`${state.zone}_${title.replace(/\W+/g, '_')}_${state.from}_${state.to}.csv`, lines.join('\n'), 'text/csv');
+  const cols = orderIds(ids.filter(id => R.cols[id]));
+  const meta = { zones: [state.zone], from: state.from, to: state.to, res: R.res, tz: R.tz };
+  const style = localStorage.getItem('entsoe-csv-style') || defaultCsvStyle();
+  download(`${state.zone}_${title.replace(/\W+/g, '_')}_${state.from}_${state.to}.csv`, csvWide([{ zone: state.zone, R, ids: cols }], meta, style), 'text/csv;charset=utf-8');
 }
 export function csvCell(v) {
   const s = String(v ?? '');

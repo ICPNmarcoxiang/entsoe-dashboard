@@ -31,7 +31,13 @@ imbalance prices, with hourly detail across days, weeks or months.
   Explorer to the episode.
 - **Statistics**: energy and share by type, capacity factors, capture prices and capture rates, base/peak/
   off-peak/load-weighted prices, negative hours, peak and minimum load and residual load.
-- **Download**: Excel (one sheet per zone, real date cells), wide CSV or long CSV; per-panel CSV/PNG too.
+- **Download**: Excel (an About sheet, a Series sheet listing every column with its unit, how many values are missing
+  and min/mean/max/total, then one sheet per zone with real date cells and filters), wide CSV or long CSV; per-panel
+  CSV/PNG too. Columns come in a fixed order (price, load, generation by type, exchanges, derived series). CSV files
+  start with a UTF-8 BOM and use either `;` with decimal comma (Excel in Italian and most of Europe) or `,` with
+  decimal point. A table shows which zones and years the daily copy holds, and where ENTSO-E has gaps.
+  The daily copy goes back to January 2019; months with missing hours are fetched again weekly for 90 days, so late
+  publications and corrections by the operators are picked up.
 
 ## How the data gets to the page
 

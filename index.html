@@ -251,12 +251,23 @@
             <div class="step-body">
               <div class="step-title" id="dlFormatLbl">Format</div>
               <div class="fmtgrid" id="dlFormat" role="radiogroup" aria-labelledby="dlFormatLbl">
-                <label class="fmt"><input type="radio" name="dlFormat" value="xlsx" checked><span class="fmt-name">Excel</span><span class="fmt-desc">.xlsx, one sheet per zone</span></label>
-                <label class="fmt"><input type="radio" name="dlFormat" value="csv-wide"><span class="fmt-name">CSV, wide</span><span class="fmt-desc">one column per series</span></label>
-                <label class="fmt"><input type="radio" name="dlFormat" value="csv-long"><span class="fmt-name">CSV, long</span><span class="fmt-desc">zone, series, time, value</span></label>
+                <label class="fmt"><input type="radio" name="dlFormat" value="xlsx" checked><span class="fmt-name">Excel</span><span class="fmt-desc">.xlsx: a sheet per zone, plus a sheet describing every series and how complete it is</span></label>
+                <label class="fmt"><input type="radio" name="dlFormat" value="csv-wide"><span class="fmt-name">CSV, wide</span><span class="fmt-desc">time, then one column per series (ordered: price, load, generation, exchanges)</span></label>
+                <label class="fmt"><input type="radio" name="dlFormat" value="csv-long"><span class="fmt-name">CSV, long</span><span class="fmt-desc">one row per zone, series and hour: best for pivot tables, Python, R</span></label>
+              </div>
+              <div class="field dl-style"><label for="dlStyle">CSV number style</label>
+                <select id="dlStyle">
+                  <option value="eu">Excel in Italian / European: 1234,5 separated by ;</option>
+                  <option value="intl">International: 1234.5 separated by ,</option>
+                </select>
+                <div class="field-hint">Pick the one your Excel expects, so columns and decimals open correctly. Excel files (.xlsx) work everywhere.</div>
               </div>
               <div class="dl-go"><button id="dlRun" class="primary vbtn">Download</button><div id="dlOut" class="status" role="status" aria-live="polite"></div></div>
             </div>
+          </div>
+          <div class="step">
+            <span class="step-n" aria-hidden="true">i</span>
+            <div class="step-body"><div class="step-title">Data available in the daily copy</div><div id="dlAvail"></div></div>
           </div>
           <p class="vnote">Re-use: flows and balancing data are CC BY 4.0 (credit “ENTSO-E Transparency Platform”). Day-ahead prices, actual load, generation and capacity are not on ENTSO-E's free re-use list: use them for your own analysis and ask the data owner before publishing them.</p>
         </div>

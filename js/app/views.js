@@ -10,7 +10,8 @@ import { baseOption, isCompact, INK } from './charts.js';
 import { alpha } from './theme.js';
 import { saveSettings, idbStore } from './sources.js';
 import { fmtNum, esc, download, loadScript } from './format.js';
-import { state, app, displayTz, rangeUtc, resampleFor, message, rebuildLoader, sourceBadge, csvCell, loadExplorer, clearMessages } from './main.js';
+import { state, app, displayTz, rangeUtc, resampleFor, message, rebuildLoader, sourceBadge, loadExplorer, clearMessages } from './main.js';
+import { orderIds, csvWide, csvLong, workbook, defaultCsvStyle } from './export.js';
 
 const $ = id => document.getElementById(id);
 let cmpCharts = [];
@@ -228,6 +229,7 @@ export function init() {
   $('hmMetric').innerHTML = $('cmpMetric').innerHTML;
   getCmpZones = zonePicker($('cmpZones'), $('cmpZonesHead'), [state.zone], 8, { colors: true });
   getDlZones = zonePicker($('dlZones'), $('dlZonesHead'), [state.zone], 20);
+  $('dlStyle').value = localStorage.getItem('entsoe-csv-style') || defaultCsvStyle();
   $('cmpLoad').onclick = runCompare;
   $('cmpLayout').querySelectorAll('button').forEach(b => {
     b.onclick = () => {
@@ -252,7 +254,7 @@ export function render(tab) {
   if (tab === 'events') eventsReady();
   if (tab === 'settings') renderSnapInfo();
   if (tab === 'compare') { getCmpZones.refresh(); if (cmpLast) drawCompare(cmpLast); }
-  if (tab === 'download') getDlZones.refresh();
+  if (tab === 'download') { getDlZones.refresh(); renderAvailability(); }
 }
 
 export function resize() {
@@ -651,6 +653,41 @@ function renderStats() {
 }
 
 // ---------------- Download ----------------
+// What the daily copy holds: zones × years, for the core datasets (prices, load, generation, flows).
+const CORE = ['price', 'load', 'gen', 'flows'];
+function renderAvailability() {
+  const host = $('dlAvail');
+  const m = app.snapshot.manifest;
+  if (!host) return;
+  if (!m) { host.innerHTML = '<p class="vnote">No daily copy found: data loads live from ENTSO-E (Setup).</p>'; return; }
+  const chunks = m.chunks || {}; const cov = m.cov || {};
+  const now = new Date();
+  const y0 = Number((m.from || '2024-01').slice(0, 4)); const y1 = now.getUTCFullYear();
+  const years = []; for (let y = y0; y <= y1; y++) years.push(y);
+  const core = CORE.filter(d => [...(m.datasets || []), ...(m.privateDatasets || [])].includes(d));
+  const cell = (area, y) => {
+    const months = y === y1 ? now.getUTCMonth() + 1 : 12;
+    let have = 0; let want = 0; const holes = [];
+    for (let mo = 1; mo <= months; mo++) {
+      const id = `${y}-${String(mo).padStart(2, '0')}`;
+      for (const d of core) {
+        want++;
+        const k = `${d}/${area}/${id}`;
+        if (chunks[k]) { have++; if (cov[k] !== undefined) holes.push(`${d} ${id}: ${(cov[k] * 100).toFixed(1)} %`); }
+      }
+    }
+    const share = want ? have / want : 0;
+    const cls = share === 0 ? 'none' : share < 1 ? 'part' : holes.length ? 'hole' : 'full';
+    const txt = cls === 'none' ? '–' : cls === 'part' ? `${Math.round(share * 100)} %` : cls === 'hole' ? `${holes.length} gap${holes.length > 1 ? 's' : ''}` : '✓';
+    const tip = cls === 'none' ? 'not downloaded yet' : cls === 'part' ? `${have} of ${want} month files downloaded so far (the daily run continues the backfill)` : holes.length ? `months with missing hours (share of time covered):\n${holes.join('\n')}` : 'complete';
+    return `<td class="av ${cls}" title="${esc(tip)}">${txt}</td>`;
+  };
+  const areas = m.areas || [];
+  host.innerHTML = `<div class="tablewrap"><table class="data avail"><thead><tr><th>Zone</th>${years.map(y => `<th>${y}</th>`).join('')}</tr></thead>
+    <tbody>${areas.map(a => `<tr><td>${esc(AREA_BY_KEY[a]?.label ?? a)}</td>${years.map(y => cell(a, y)).join('')}</tr>`).join('')}</tbody></table></div>
+    <p class="vnote">✓ complete · <b>gaps</b>: some hours were never published by ENTSO-E (hover for the months; they are checked again every week for 3 months, in case the operator publishes them late) · <b>%</b>: still being downloaded · –: not yet. Counts prices, load, generation and cross-border flows. Updated ${m.generated ? new Date(m.generated).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : '–'}.</p>`;
+}
+
 const RAW_RE = /^(gen:B\d\d(:cons)?|load(:fcst)?|price(:\w+)?|cap:B\d\d|wsf:B\d\d|flow:.*|sched:.*|netpos|hydro|imb(:\w+)?|imbvol)$/;
 
 async function runDownload() {
@@ -670,49 +707,21 @@ async function runDownload() {
       const f = await app.loader.load(zones[k], ds, start, end, (d, t) => { out.textContent = `Loading ${zones[k]} (${k + 1}/${zones.length}): ${d}/${t} chunks`; });
       const ids = [...f.cols.keys()].filter(id => RAW_RE.test(id) || (derived && !id.startsWith('cap:')) || (id.startsWith('cap:') && ds.includes('cap')));
       const R = resampleFor(f, ids, zones[0]);
-      tables.push({ zone: zones[k], R, ids: ids.filter(id => R.cols[id]), errors: f.errors });
+      tables.push({ zone: zones[k], R, ids: orderIds(ids.filter(id => R.cols[id])), errors: f.errors });
     }
     const stamp = `${state.from}_${state.to}_${state.res}`;
+    const meta = { zones, from: state.from, to: state.to, res: state.res, unit: state.unit, tz: tables[0]?.R.tz };
+    const style = $('dlStyle').value;
+    localStorage.setItem('entsoe-csv-style', style);
     if (fmt === 'xlsx') {
       out.textContent = 'Building Excel file…';
       if (!window.XLSX) await loadScript('https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js');
-      const wb = XLSX.utils.book_new();
-      const about = [['ENTSO-E Power Explorer export'], ['Source', 'ENTSO-E Transparency Platform (transparency.entsoe.eu)'], ['Period', `${state.from} to ${state.to} (inclusive)`],
-        ['Resolution', state.res], ['Units', `${state.unit} for power/energy series; prices as published`], ['Time zone', tables[0]?.R.tz], ['Generated', new Date().toISOString()],
-        ['Note', 'MW = average power over the interval; MWh/GWh/TWh = energy within the interval. Net imports: + import. Net position: + export.'],
-        ['Licence', "Items on ENTSO-E's List of Data Available for Free Re-use (e.g. physical flows, balancing data) are CC BY 4.0: credit ENTSO-E Transparency Platform and state that values were aggregated. Day-ahead prices, actual load, generation and capacity are not on that list: re-publication needs the primary data owner's agreement."]];
-      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(about), 'About');
-      for (const t of tables) {
-        const head = [`Time (${t.R.tz})`, 'Time (UTC)', ...t.ids.map(id => `${t.R.cols[id].label} [${t.R.cols[id].unit}]`)];
-        const rows = t.R.t.map((tt, i) => [
-          { t: 'n', v: tt / DAY + 25569, z: 'yyyy-mm-dd hh:mm' }, { t: 'n', v: t.R.tUtc[i] / DAY + 25569, z: 'yyyy-mm-dd hh:mm' },
-          ...t.ids.map(id => { const v = t.R.cols[id].values[i]; return Number.isNaN(v) ? null : +v.toFixed(3); }),
-        ]);
-        const ws = XLSX.utils.aoa_to_sheet([head, ...rows]);
-        ws['!cols'] = head.map((h, j) => ({ wch: j < 2 ? 17 : Math.min(28, Math.max(10, h.length)) }));
-        ws['!freeze'] = { xSplit: 1, ySplit: 1 };
-        XLSX.utils.book_append_sheet(wb, ws, t.zone.slice(0, 31));
-      }
-      XLSX.writeFile(wb, `entsoe_${zones.join('-')}_${stamp}.xlsx`);
+      const licence = "Items on ENTSO-E's List of Data Available for Free Re-use (e.g. physical flows, balancing data) are CC BY 4.0: credit ENTSO-E Transparency Platform and state that values were aggregated. Day-ahead prices, actual load, generation and capacity are not on that list: re-publication needs the primary data owner's agreement.";
+      XLSX.writeFile(workbook(XLSX, tables, meta, licence), `entsoe_${zones.join('-')}_${stamp}.xlsx`, { compression: true });
     } else if (fmt === 'csv-wide') {
-      const R0 = tables[0].R;
-      const head = [`time_local (${R0.tz})`, 'time_utc', ...tables.flatMap(t => t.ids.map(id => `${t.zone} | ${t.R.cols[id].label} [${t.R.cols[id].unit}]`))];
-      const lines = [head.map(csvCell).join(',')];
-      for (let i = 0; i < R0.t.length; i++) {
-        lines.push([fmtLocal(R0.t[i], state.res === 'month' || state.res === 'year' ? state.res : 'hour'), new Date(R0.tUtc[i]).toISOString(),
-          ...tables.flatMap(t => t.ids.map(id => { const v = t.R.cols[id].values[i]; return Number.isNaN(v) || v === undefined ? '' : +v.toFixed(3); }))].map(csvCell).join(','));
-      }
-      download(`entsoe_${zones.join('-')}_${stamp}.csv`, lines.join('\n'), 'text/csv');
+      download(`entsoe_${zones.join('-')}_${stamp}.csv`, csvWide(tables, meta, style), 'text/csv;charset=utf-8');
     } else {
-      const lines = ['zone,series_id,series,unit,time_local,time_utc,value'];
-      for (const t of tables) for (const id of t.ids) {
-        const c = t.R.cols[id];
-        t.R.t.forEach((tt, i) => {
-          const v = c.values[i]; if (Number.isNaN(v)) return;
-          lines.push([t.zone, id, c.label, c.unit, fmtLocal(tt, 'hour'), new Date(t.R.tUtc[i]).toISOString(), +v.toFixed(3)].map(csvCell).join(','));
-        });
-      }
-      download(`entsoe_${zones.join('-')}_${stamp}_long.csv`, lines.join('\n'), 'text/csv');
+      download(`entsoe_${zones.join('-')}_${stamp}_long.csv`, csvLong(tables, meta, style), 'text/csv;charset=utf-8');
     }
     const errs = tables.flatMap(t => t.errors || []);
     out.className = 'status ' + (errs.length ? 'warn' : 'ok');

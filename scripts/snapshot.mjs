@@ -13,6 +13,11 @@ import { DAY } from '../js/core/time.js';
 import { newHeader, unlock, encryptBytes, decryptBytes } from '../js/core/crypto.js';
 
 const SETTLED_AFTER = 5 * DAY;
+// Chunks with holes (a TSO published late, or the platform was down) are fetched again once a week
+// until RECHECK_UNTIL after the chunk ends: late corrections and backfills then reach the copy too.
+const RECHECK_UNTIL = 90 * DAY;
+const RECHECK_EVERY = 7 * DAY;
+const RES_MS = { PT15M: 15 * 60_000, PT30M: 30 * 60_000, PT60M: 3600_000, PT1H: 3600_000, P1D: DAY, P7D: 7 * DAY };
 // SNAPSHOT_RECENT=1: quick refresh of the last days only (run every couple of hours, so the
 // site has near-live data without any relay). The daily full run does the backfill.
 const RECENT = process.env.SNAPSHOT_RECENT === '1';
@@ -52,6 +57,7 @@ try { manifest = JSON.parse(await readFile(manifestPath, 'utf8')); } catch { /* 
 manifest.chunks ??= {};
 manifest.enc ??= {};
 manifest.partial ??= {};
+manifest.cov ??= {}; // share of the chunk's time span covered by its best series (monthly chunks)
 
 const exists = p => access(p).then(() => true, () => false);
 const fileOf = k => `data/chunks/${k}.json.gz${manifest.enc[k] ? '.enc' : ''}`;
@@ -78,6 +84,24 @@ function filterExcluded(data) {
   return { ...data, series: keep, partial: keep.length < data.series.length || data.warnings.some(w => [...excluded].some(z => w.includes(z))) };
 }
 
+/** Share of the chunk's span covered by its most complete series (1 = no holes). Yearly chunks: 1. */
+function coverage(data) {
+  const span = data.chunk.end - data.chunk.start;
+  if (!(span > 0) || span > 40 * DAY) return 1;
+  let best = 0;
+  for (const s of data.series) {
+    let ms = 0;
+    for (const g of s.segs) { const r = RES_MS[g.r]; if (!r) return 1; ms += g.v.filter(v => v !== null).length * r; }
+    best = Math.max(best, Math.min(1, ms / span));
+  }
+  return data.series.length ? best : 1; // nothing published for this zone at all: not a hole to chase
+}
+const setCov = (k, data) => {
+  const end = Math.min(data.chunk.end, data.fetched);
+  const c = coverage({ ...data, chunk: { ...data.chunk, end } }); // the current month only counts up to now
+  if (c < 0.999) manifest.cov[k] = Math.round(c * 10000) / 10000; else delete manifest.cov[k];
+};
+
 function compact(data) {
   return {
     ...data,
@@ -97,7 +121,8 @@ for (const area of cfg.areas) {
     for (const ch of chunksFor(ds, from, now)) {
       const k = chunkKey(ds, area, ch.id);
       const fetched = manifest.chunks[k];
-      const settled = fetched && fetched >= ch.end + SETTLED_AFTER;
+      const holes = manifest.cov[k] !== undefined && now < ch.end + RECHECK_UNTIL && now - fetched > RECHECK_EVERY;
+      const settled = fetched && fetched >= ch.end + SETTLED_AFTER && !holes;
       const fresh = fetched && now - fetched < (RECENT ? 45 * 60_000 : 20 * 3600_000);
       if (settled || fresh) continue;
       if (RECENT && ch.end < now - 3 * DAY) continue;
@@ -131,6 +156,7 @@ async function worker() {
       }
       manifest.chunks[j.key] = data.fetched;
       if (data.partial) manifest.partial[j.key] = true; else delete manifest.partial[j.key];
+      setCov(j.key, data);
       ok++;
       if (ok % 25 === 0) console.log(`  ${ok}/${jobs.length} (${client.requestCount} requests)`);
       if (data.warnings.length) console.log(`  ${j.key}: ${data.warnings.length} warning(s): ${data.warnings[0]}`);
@@ -156,6 +182,25 @@ for (const k of Object.keys(manifest.chunks)) {
   }
 }
 for (const k of Object.keys(manifest.enc)) if (!manifest.chunks[k]) delete manifest.enc[k];
+for (const k of Object.keys(manifest.cov)) if (!manifest.chunks[k]) delete manifest.cov[k];
+
+// One-off: measure the holes of chunks fetched before coverage was recorded (readable ones only).
+if (!RECENT && !manifest.covScanned) {
+  let scanned = 0;
+  for (const k of Object.keys(manifest.chunks)) {
+    if (manifest.enc[k] && !key) continue;
+    try {
+      let bytes = new Uint8Array(await readFile(fileOf(k)));
+      if (manifest.enc[k]) bytes = await decryptBytes(key, bytes);
+      setCov(k, JSON.parse(strFromU8(gunzipSync(bytes))));
+      scanned++;
+    } catch (e) { console.log(`  could not measure ${k}: ${e.message}`); }
+  }
+  if (!privateDs.length || key) manifest.covScanned = true;
+  console.log(`measured holes in ${scanned} existing chunks`);
+}
+const holey = Object.entries(manifest.cov).filter(([k]) => manifest.chunks[k]);
+if (holey.length) console.log(`${holey.length} chunk(s) with holes, e.g. ${holey.slice(0, 5).map(([k, c]) => `${k} ${(c * 100).toFixed(1)}%`).join(', ')}`);
 
 manifest.generated = Date.now();
 manifest.areas = cfg.areas;
