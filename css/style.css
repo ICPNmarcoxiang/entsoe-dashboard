@@ -412,8 +412,9 @@ table.data .sw { display: inline-block; width: 10px; height: 10px; border-radius
 ::-webkit-scrollbar-thumb { background: var(--scroll-thumb); border-radius: 10px; border: 3px solid transparent; background-clip: padding-box; }
 ::-webkit-scrollbar-thumb:hover { background: var(--scroll-thumb-hover); background-clip: padding-box; }
 ::-webkit-scrollbar-corner { background: transparent; }
-@supports (-moz-appearance: none) {
+@supports (scrollbar-color: red blue) {
   * { scrollbar-width: thin; scrollbar-color: var(--scroll-thumb) transparent; }
+  *:hover { scrollbar-color: var(--scroll-thumb-hover) transparent; }
   .sidebar { scrollbar-color: transparent transparent; }
   .sidebar:hover { scrollbar-color: var(--scroll-thumb) transparent; }
 }
@@ -766,9 +767,20 @@ img.flag { width: 16px; height: 12px; border-radius: 2px; object-fit: cover; fle
   body.app-explorer .map-canvas, body.app-explorer .map-labels, body.app-explorer .map-stage::after { bottom: 0; height: auto; }
   body.app-explorer .map-strip { flex: none; height: 58px; }
   /* panels: a column on the right of the map */
-  body.app-explorer .map-hud {
-    position: absolute; top: 12px; right: 12px; bottom: 12px; left: auto; width: clamp(300px, 24vw, 380px); z-index: 3;
-    display: flex; flex-direction: column; gap: 10px; padding: 0; border: 0; background: none; overflow-y: auto; scrollbar-width: thin; pointer-events: auto; }
+  body.app-explorer .map-side {
+    position: absolute; top: 12px; right: 12px; bottom: 12px; width: clamp(300px, 24vw, 380px); z-index: 3;
+    display: flex; flex-direction: column; gap: 10px; overflow-y: auto; overscroll-behavior: contain; }
+  body.app-explorer .map-hud { position: static; display: flex; flex-direction: column; gap: 10px; padding: 0; border: 0; background: none; pointer-events: auto; overflow: visible; }
+  /* key figures: a 2-column block at the top of the column */
+  body.app-explorer .map-side .hero { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; flex: none; margin: 0; }
+  body.app-explorer .map-side .hero-period { grid-column: 1 / -1; font-size: 11px; padding: 0 2px; gap: 2px 8px; }
+  body.app-explorer .map-side .hero-period b { font-size: 12.5px; }
+  body.app-explorer .map-side .hero-period > span:last-child { display: none; }
+  body.app-explorer .map-side .tile { padding: 9px 11px 8px; min-width: 0; }
+  body.app-explorer .map-side .tile:last-child:nth-child(even) { grid-column: 1 / -1; }
+  body.app-explorer .map-side .tile .help { display: none; }
+  body.app-explorer .map-side .tile-value { font-size: 19px; margin-top: 4px; }
+  body.app-explorer .map-side .tile-sub { font-size: 10.5px; }
   body.app-explorer .hud-card { flex: none; background: color-mix(in srgb, var(--label-bg) 88%, transparent); backdrop-filter: blur(14px) saturate(140%); -webkit-backdrop-filter: blur(14px) saturate(140%);
     border: 1px solid var(--label-border); box-shadow: 0 14px 34px rgba(0, 0, 0, .3); border-radius: var(--radius-md); padding: 12px 14px; }
   body.app-explorer .hud-flows { display: block; }
@@ -791,7 +803,6 @@ img.flag { width: 16px; height: 12px; border-radius: 2px; object-fit: cover; fle
   body.app-explorer.charts-open .dt-chev { transform: rotate(180deg); }
   body.app-explorer .charts-dock > .charts-head, body.app-explorer .charts-dock > .charts { padding: 0 12px; }
   body.app-explorer .charts-dock { overflow-y: hidden; }
-  body.app-explorer.charts-open .charts-dock { overflow-y: auto; scrollbar-width: thin; }
   body.app-explorer .charts-head { margin: 0 0 10px; }
   body.app-explorer .charts-head .ch-title h3 { display: none; }
   body.app-explorer .charts-head .toolbar { box-shadow: none; background: var(--surface-2); position: sticky; top: 0; z-index: 2; }
@@ -837,8 +848,22 @@ img.flag { width: 16px; height: 12px; border-radius: 2px; object-fit: cover; fle
 .hc-stats .pos b { color: var(--pos); } .hc-stats .neg b { color: var(--neg); }
 @media (min-width: 901px) {
   /* charts open: the map gets less height, so its overlays slim down */
-  body.app-explorer.charts-open .charts-dock { max-height: 44vh; flex-basis: 44vh; }
+  body.app-explorer.charts-open .charts-dock { max-height: 60vh; flex-basis: 60vh; overflow: hidden; }
+  body.app-explorer .charts-dock > .charts { display: grid; grid-template-columns: repeat(var(--cols, 2), minmax(0, 1fr)); grid-template-rows: repeat(var(--rows, 1), minmax(0, 1fr));
+    gap: 10px; height: calc(60vh - 44px - var(--dock-head, 100px)); padding-bottom: 12px; }
+  body.app-explorer .charts-dock .chartbox { display: flex; flex-direction: column; min-height: 0; min-width: 0; padding: 8px 10px 4px; margin: 0; }
+  body.app-explorer .charts-dock .chartbox h4 { font-size: 13px; margin: 0 0 2px 2px; flex-wrap: nowrap; white-space: nowrap; overflow: hidden; }
+  body.app-explorer .charts-dock .chartbox h4 .sub, body.app-explorer .charts-dock .chartbox h4 .when { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  body.app-explorer .charts-dock .chartbox h4 .when { display: none; }
+  body.app-explorer .charts-dock .chart { flex: 1; min-height: 0; height: auto !important; }
+  body.app-explorer .charts-dock .charts-head { margin: 0; }
+  body.app-explorer .charts-dock .ch-title { display: none; }
+  body.app-explorer .charts-dock .toolbar { margin-bottom: 0; padding: 8px 10px; gap: 6px 12px; }
+  body.app-explorer .charts-dock .toolbar .chip, body.app-explorer .charts-dock .toolbar .chips button { padding: 4px 10px; font-size: 12px; }
+  body.app-explorer .charts-dock .toolbar .opts { font-size: 12px; }
+  body.app-explorer.charts-open .map-choro { right: calc(clamp(300px, 24vw, 380px) + 24px) !important; }
   body.app-explorer.charts-open .map-hud { display: none; }
+  body.app-explorer.charts-open .map-side { overflow: hidden; }
   body.app-explorer.charts-open .map-choro { top: 12px; bottom: auto; left: auto; right: 12px; }
   body.app-explorer.charts-open .map-choro .mc-note { display: none; }
   body.app-explorer.charts-open .map-label.zone .sub,
@@ -900,3 +925,21 @@ body.app-explorer .hud-card { backdrop-filter: none !important; -webkit-backdrop
 
 .map-choro .mc-bar { transition: background .4s ease; }
 @media (prefers-reduced-motion: reduce) { .map-labels .map-label, .hero .tile { animation: none; } }
+/* thin scrollbars that show up only when the pointer is over the list (cards column, charts drawer, drop-downs) */
+body.app-explorer .map-side, .dd-list, .sidebar {
+  scrollbar-width: thin; scrollbar-color: transparent transparent; scrollbar-gutter: auto; }
+body.app-explorer .map-side:hover, .dd-list:hover, .sidebar:hover { scrollbar-color: var(--scroll-thumb) transparent; }
+body.app-explorer .map-side::-webkit-scrollbar, .dd-list::-webkit-scrollbar { width: 6px; }
+body.app-explorer .map-side::-webkit-scrollbar-track-track, .dd-list::-webkit-scrollbar-track { background: transparent; }
+body.app-explorer .map-side::-webkit-scrollbar-thumb-thumb, .dd-list::-webkit-scrollbar-thumb { background: transparent; border-radius: 3px; }
+body.app-explorer .map-side:hover::-webkit-scrollbar-thumb-thumb, .dd-list:hover::-webkit-scrollbar-thumb { background: var(--scroll-thumb); }
+/* the cards column fades out at the bottom edge: a hint that it scrolls */
+body.app-explorer .map-side { -webkit-mask-image: linear-gradient(180deg, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(180deg, #000 calc(100% - 28px), transparent); padding-bottom: 24px; }
+
+/* share of the zone's imports / exports on each flow label */
+.map-label .v .pct { display: inline-block; margin-left: 6px; padding: 0 5px; border-radius: 5px; font-size: 10.5px; font-weight: 600;
+  background: color-mix(in srgb, var(--pos) 18%, transparent); color: var(--pos); font-variant-numeric: tabular-nums; }
+.map-label.exp .v .pct { background: color-mix(in srgb, var(--neg) 18%, transparent); color: var(--neg); }
+/* native date fields: calendar icon in the theme */
+input[type="date"]::-webkit-calendar-picker-indicator { cursor: pointer; opacity: .6; }
+:root:not([data-theme="light"]) input[type="date"]::-webkit-calendar-picker-indicator { filter: invert(1); }

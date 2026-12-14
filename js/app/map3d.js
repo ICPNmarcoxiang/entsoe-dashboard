@@ -25,17 +25,9 @@ const partsOf = key => COMPOSITE[key] ?? [key];
 const BASE_H = 0.05; // land is a thin flat plate
 
 let THREE = null;
-let FX = null; // post-processing (bloom)
 async function loadThree() {
   if (THREE) return;
   THREE = await import('three');
-  const [ec, rp, ub, op] = await Promise.all([
-    import('three/addons/postprocessing/EffectComposer.js'),
-    import('three/addons/postprocessing/RenderPass.js'),
-    import('three/addons/postprocessing/UnrealBloomPass.js'),
-    import('three/addons/postprocessing/OutputPass.js'),
-  ]);
-  FX = { ...ec, ...rp, ...ub, ...op };
 }
 
 // Dot-matrix land: points on a global lon/lat grid that fall inside the shapes (scanline fill).
@@ -130,10 +122,8 @@ function choroGlowMat(THREE) {
       void main() {
         float k = abs(vUv.y - 0.5) * 2.0;
         float core = exp(-k * k * 22.0); float halo = exp(-k * k * 2.6);
-        float pulse = 0.55 + 0.45 * sin(uT * uSpeed + uPhase);
-        float scan = pow(fract(vUv.x / uLen - uT * 0.12 - uPhase * 0.16), 24.0);
-        vec3 c = mix(uColor, vec3(1.0), core * 0.35 * uNight + scan * 0.6);
-        float a = (core * (0.65 + 0.35 * pulse) + halo * (0.12 + 0.38 * pulse) + scan * 0.8 * core) * mix(0.75, 1.0, uNight);
+        vec3 c = mix(uColor, vec3(1.0), core * 0.3 * uNight);
+        float a = (core * 0.9 + halo * 0.3) * mix(0.75, 1.0, uNight);
         gl_FragColor = vec4(c, a);
         #include <colorspace_fragment>
       }`,
@@ -216,12 +206,6 @@ export class PowerMap {
     this.world = new THREE.Group();
     scene.add(this.world);
 
-    // glow: render → bloom → output (colour space)
-    this.composer = new FX.EffectComposer(renderer);
-    this.composer.addPass(new FX.RenderPass(scene, camera));
-    this.bloom = new FX.UnrealBloomPass(new THREE.Vector2(512, 512), 0.65, 0.22, 0.78);
-    this.composer.addPass(this.bloom);
-    this.composer.addPass(new FX.OutputPass());
     this.labels = this.host.querySelector('.map-labels');
 
     // click a neighbour to open it
@@ -282,6 +266,7 @@ export class PowerMap {
     return `${v >= 0 ? '+' : '−'}${readable(Math.abs(v), u).join(' ')}`;
   }
   applyChoro() {
+    this.busyUntil = performance.now() + 1500; // let the colours glide
     if (!this.R || !this.choroData || !this.pickables || !THREE) return;
     const metric = this.metric ?? 'price'; const S = CHORO[metric];
     const P = this.period; const i = this.i ?? 0;
@@ -387,8 +372,7 @@ export class PowerMap {
     for (const m of this.pickables ?? []) {
       const P = m.userData.choroPulse; if (!P || m.material !== m.userData.choroMat) continue;
       const to = m.material.userData.to; if (to) { m.material.color.lerp(to.color, k); m.material.emissive.lerp(to.emissive, k); }
-      const pulse = 0.5 + 0.5 * Math.sin(t * P.speed + P.phase);
-      m.material.emissiveIntensity = night ? 0.05 + 0.13 * pulse : 0.03 + 0.05 * pulse;
+      m.material.emissiveIntensity = night ? 0.12 : 0.05;
     }
   }
 
@@ -470,18 +454,17 @@ export class PowerMap {
     const w = this.canvasBox.clientWidth; const h = this.canvasBox.clientHeight;
     if (!w || !h) return;
     this.renderer.setSize(w, h, false);
-    this.composer.setPixelRatio(1); // bloom is costly: one pass per CSS pixel is plenty for a soft glow
     this.dirty = true;
-    this.composer.setSize(w, h);
     this.aspect = w / h;
     if (this.view) this.frameView();
   }
 
   // fit the orthographic frustum to the zone and its neighbours, leaving room for the glass panels at the bottom
   frameView() {
+    this.busyUntil = performance.now() + 1500;
     const { center, size } = this.view;
     const h = this.canvasBox.clientHeight || 1;
-    const hud = this.host.querySelector('.map-hud');
+    const hud = this.host.querySelector('.map-side') ?? this.host.querySelector('.map-hud');
     const w = this.canvasBox.clientWidth || 1;
     const over = hud && getComputedStyle(hud).position === 'absolute' && hud.childElementCount ? hud.getBoundingClientRect() : null;
     const side = over && over.width < w * 0.6; // panels in a column on the right (wide screens) or along the bottom
@@ -937,6 +920,9 @@ export class PowerMap {
     // arcs
     const flowVals = this.arcs.map(A => at(A.values, R.cols[A.id]?.unit));
     const maxNow = P ? Math.max(1e-9, ...flowVals.map(v => (Number.isNaN(v) ? 0 : Math.abs(v)))) : this.maxFlow;
+    // each label also says its share of all the zone's net imports (or of its net exports)
+    const totImp = flowVals.reduce((t, v) => t + (v > 0 ? v : 0), 0);
+    const totExp = flowVals.reduce((t, v) => t + (v < 0 ? -v : 0), 0);
     this.arcs.forEach((A, k) => {
       const v = flowVals[k];
       const a = Number.isNaN(v) ? 0 : Math.abs(v) / maxNow;
@@ -951,7 +937,10 @@ export class PowerMap {
       A.marker.visible = !Number.isNaN(v);
       A.marker.userData.disc.scale.setScalar(this.u * (0.09 + 0.09 * Math.sqrt(a)));
       const unit = R.cols[A.id]?.unit ?? '';
-      A.label.v.innerHTML = Number.isNaN(v) ? '–' : (v >= 0 ? '→ <em>net import </em>' : '← <em>net export </em>') + esc(txt(Math.abs(v), unit));
+      const tot = v >= 0 ? totImp : totExp;
+      const share = tot > 0 && Math.abs(v) > 0 ? Math.abs(v) / tot * 100 : NaN;
+      const pctTxt = Number.isNaN(share) ? '' : `<b class="pct" title="share of all ${v >= 0 ? 'net imports' : 'net exports'}">${share >= 99.5 ? '100' : share < 1 ? '<1' : share.toFixed(0)}%</b>`;
+      A.label.v.innerHTML = Number.isNaN(v) ? '–' : (v >= 0 ? '→ <em>net import </em>' : '← <em>net export </em>') + esc(txt(Math.abs(v), unit)) + pctTxt;
       A.label.el.classList.toggle('exp', v < 0);
     });
     // zone label: name, price, production
@@ -1043,7 +1032,8 @@ export class PowerMap {
     if (this.pendingT !== undefined) this.applyTime();
     // ambient animation at ~30 fps; nothing when motion is reduced
     const now = performance.now();
-    if (this.reduceMotion ? !this.dirty : (!this.dirty && now - (this.lastRender || 0) < 40)) return;
+    const moving = !this.reduceMotion && (this.fly || this.hoverKey || now < (this.busyUntil || 0) || (this.arcs ?? []).some(A => A.live));
+    if (!this.dirty && (!moving || now - (this.lastRender || 0) < 40)) return;
     this.lastRender = now;
     this.dirty = false;
     const dt = Math.min(this.clock.getDelta(), 0.1);
@@ -1058,32 +1048,20 @@ export class PowerMap {
       }
       A.tube.material.uniforms.uTrail.value = A.live ? 0.34 : 0;
       const m = A.marker.userData;
-      const ph = (t * 0.6 + m.phase) % 1;
-      m.halo.scale.setScalar(this.u * (0.62 + 1.6 * ph));
-      m.halo.material.opacity = 0.65 * (1 - ph) ** 1.5;
-      if (m.star) m.star.material.opacity = 0.75 + 0.25 * Math.sin(t * 2.2 + m.phase * 6.28);
+      m.halo.scale.setScalar(this.u * 1.1);
+      m.halo.material.opacity = 0.35;
     }
     this.viz?.tick(t, dt);
     if (this.hub) {
-      const ph = (t * 0.35) % 1; const h = this.hub.userData;
-      h.halo.scale.setScalar(this.u * (0.85 + 2.4 * ph));
-      h.halo.material.opacity = 0.55 * (1 - ph) ** 1.6;
-      if (h.star) h.star.material.opacity = 0.85 + 0.15 * Math.sin(t * 1.7);
+      const h = this.hub.userData;
+      h.halo.scale.setScalar(this.u * 1.6);
+      h.halo.material.opacity = 0.3;
     }
     this.tickFly();
     this.tickHover(t);
     this.tickChoro(t, dt);
-    for (const r of this.pulses ?? []) {
-      const ph = (t * 0.28 + r.userData.k / 3) % 1;
-      r.scale.setScalar(this.u * (2 + 9 * ph));
-      r.material.opacity = 0.75 * (1 - ph) ** 1.6;
-    }
-    if (THEME.map.bloom > 0 && !this.lite) {
-      this.bloom.strength = THEME.map.bloom;
-      this.composer.render();
-    } else {
-      this.renderer.render(this.scene, this.camera);
-    }
+    for (const r of this.pulses ?? []) r.visible = false;
+    this.renderer.render(this.scene, this.camera);
     this.placeLabels();
   }
 
@@ -1093,10 +1071,10 @@ export class PowerMap {
     const v = new THREE.Vector3();
     const placed = [];
     // the glass panels over the map are obstacles too
-    const hud = this.host.querySelector('.map-hud');
+    const hud = this.host.querySelector('.map-side') ?? this.host.querySelector('.map-hud');
     if (hud && getComputedStyle(hud).position === 'absolute') {
       const sr = this.canvasBox.getBoundingClientRect();
-      for (const c of hud.children) { const r = c.getBoundingClientRect(); placed.push({ x: r.left - sr.left, y: r.top - sr.top, w: r.width, h: r.height }); }
+      for (const c of hud.querySelectorAll('.tile, .hero-period, .hud-card')) { const r = c.getBoundingClientRect(); placed.push({ x: r.left - sr.left, y: r.top - sr.top, w: r.width, h: r.height }); }
     }
     // the zone card and the hub are obstacles as well
     const zr = this.zoneLabel?.el; const sr0 = this.canvasBox.getBoundingClientRect();

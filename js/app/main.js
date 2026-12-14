@@ -191,9 +191,23 @@ function initSidebar() {
   $('sidebar').onmouseleave = () => { document.body.classList.remove('sidebar-suppress'); peek(false); };
   $('sidebar').addEventListener('focusin', () => peek(true));
   $('sidebar').addEventListener('change', e => { if (e.target.matches('select')) { e.target.blur(); if (!$('sidebar').matches(':hover')) peek(false); } });
+  // wide screens: the key figures sit at the top of the column on the right of the map
+  const wide = matchMedia('(min-width: 901px)');
+  const placeHero = () => {
+    const hero = $('hero'); const side = document.querySelector('#mapBox .map-side');
+    if (!hero || !side) return;
+    if (wide.matches) { if (hero.parentElement !== side) side.prepend(hero); }
+    else if (hero.parentElement === side) $('mapBox').before(hero);
+  };
+  placeHero();
+  wide.addEventListener('change', placeHero);
   // the charts sit in a drawer under the map: open and close it (remembered)
+  // the chart grid fills what the drawer leaves under its header
+  const fitDock = () => $('chartsDock').style.setProperty('--dock-head', `${$('chartsHead').offsetHeight + 8}px`);
+  window.addEventListener('resize', fitDock);
   const setDock = on => {
     document.body.classList.toggle('charts-open', on);
+    fitDock();
     $('dockToggle').setAttribute('aria-expanded', String(on));
     $('dockHint').textContent = on ? 'close' : 'open';
     localStorage.setItem('entsoe-charts-open', on ? '1' : '');
@@ -473,6 +487,11 @@ function renderExplorer() {
       a.click();
     };
   });
+  // the drawer shows every chart at once, side by side
+  const n = host.childElementCount;
+  host.style.setProperty('--cols', n <= 3 ? Math.max(1, n) : n === 4 ? 2 : 3);
+  requestAnimationFrame(() => $('chartsDock').style.setProperty('--dock-head', `${$('chartsHead').offsetHeight + 8}px`));
+  host.style.setProperty('--rows', Math.max(1, Math.ceil(n / (n <= 3 ? Math.max(1, n) : n === 4 ? 2 : 3))));
   renderMap(frame, R, opts);
   loadChoro(frame, R);
   if (empty.length) {
