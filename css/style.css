@@ -127,6 +127,7 @@ code { background: var(--surface-3); padding: 1px 6px; border-radius: 6px; font-
 .theme-toggle button { width: 30px; height: 26px; display: grid; place-items: center; border: 0; border-radius: 7px; background: none; color: var(--text-muted); cursor: pointer; }
 .theme-toggle button svg { width: 15px; height: 15px; }
 .theme-toggle button.active { background: var(--surface-3); color: var(--text-primary); }
+:root[data-theme="light"] .map-label.zone { box-shadow: 0 4px 12px rgba(39, 65, 214, .22); }
 :root[data-theme="light"] .theme-toggle { background: var(--surface-3); }
 :root[data-theme="light"] .theme-toggle button.active { background: #fff; box-shadow: 0 1px 3px rgba(16, 24, 40, .12); }
 .source {
@@ -362,14 +363,6 @@ table.data .sw { display: inline-block; width: 10px; height: 10px; border-radius
 .map-head h4 { flex: 1; }
 .map-head h4 .ttl::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 10px var(--accent); }
 .map-ctrl { display: flex; align-items: center; gap: 8px; margin-right: 4px; }
-.map-viz { display: flex; gap: 2px; padding: 3px; border-radius: 11px; background: var(--surface-2); border: 1px solid var(--border); }
-.map-viz button {
-  border: 0; background: none; color: var(--text-secondary); font: inherit; font-size: 12px; font-weight: 500;
-  padding: 5px 10px; border-radius: 8px; cursor: pointer; transition: background .15s, color .15s;
-}
-.map-viz button:hover { color: var(--text-primary); }
-.map-viz button[aria-pressed="true"] { background: linear-gradient(180deg, var(--accent-2), var(--accent)); color: #fff; box-shadow: var(--accent-glow); }
-.map-viz button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .map-time { font-variant-numeric: tabular-nums; font-weight: 500; font-size: 13px; padding: 6px 11px; border-radius: 9px; background: var(--surface-2); border: 1px solid var(--border); }
 .map-play {
   display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; border: 0; cursor: pointer;
@@ -541,8 +534,6 @@ img.flag { width: 16px; height: 12px; border-radius: 2px; object-fit: cover; fle
   .map-head h4 .sub { display: none; }
   .map-head { flex-wrap: wrap; row-gap: 8px; }
   .map-ctrl { flex-wrap: wrap; }
-  .map-viz { order: 3; flex: 1 1 100%; }
-  .map-viz button { flex: 1; padding: 8px 6px; }
   .map-label { font-size: 10.5px; padding: 3px 7px; }
   .map-label.zone { font-size: 11px; padding: 5px 9px; }
   .map-label.zone .price { font-size: 13px; }

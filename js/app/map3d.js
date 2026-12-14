@@ -9,7 +9,7 @@ import { fmtNum, esc } from './format.js';
 import { THEME } from './theme.js';
 import { renderHud } from './maphud.js';
 import { flagImg } from './flags.js';
-import { VIZ_MODES, buildZoneViz } from './zoneviz.js';
+import { buildZoneViz } from './zoneviz.js';
 
 // Bidding zones made of several shapes in geo/zones.geojson.
 const COMPOSITE = {
@@ -118,9 +118,6 @@ export class PowerMap {
     this.ready = this.init();
     this.i = 0;
     this.playing = false;
-    let saved = null;
-    try { saved = localStorage.getItem('mapViz'); } catch { /* private mode */ }
-    this.mode = VIZ_MODES.some(m => m.id === saved) ? saved : 'grid';
   }
 
   async init() {
@@ -187,12 +184,6 @@ export class PowerMap {
     });
 
     this.host.querySelector('.map-play').onclick = () => this.togglePlay();
-    const vb = this.host.querySelector('.map-viz');
-    if (vb) {
-      vb.innerHTML = VIZ_MODES.map(m => `<button type="button" data-viz="${m.id}" title="${esc(m.hint)}">${esc(m.label)}</button>`).join('');
-      vb.onclick = e => { const b = e.target.closest('button[data-viz]'); if (b) this.setViz(b.dataset.viz); };
-      this.syncVizButtons();
-    }
 
     new ResizeObserver(() => this.resize()).observe(canvasBox);
     this.visible = true;
@@ -322,7 +313,7 @@ export class PowerMap {
       opacity: night ? 0.95 : 0.9, depthWrite: false, blending: glow, alphaTest: 0.02,
     })));
 
-    // the zone's production: one of several looks (tower, ring, grid, swarm), picked in the map header
+    // the zone's production: a grid of blocks, one block = 1 % of the period's peak
     this.layers = this.stackLayers(R, opts);
     this.vizCtx = {
       layers: this.layers, u, zc, M, night, glow, BASE_H, stackH: this.stackH, stackMax: this.stackMax, key: this.area,
@@ -393,7 +384,11 @@ export class PowerMap {
             float pulse = smoothstep(0.45, 0.94, k) * (1.0 - smoothstep(0.94, 1.0, k)); // bright head, long tail
             vec3 hot = mix(uColor, vec3(1.0), mix(0.35, 0.4, uNight));
             vec3 c = uColor * (0.55 + 0.45 * pulse) + hot * (core * mix(0.9, 0.5, uNight) + pulse * core * 0.6);
-            float a = (halo * mix(0.55, 0.32, uNight) + core * 0.55 + pulse * halo * 0.6) * ends * uAlpha;
+            float a = (halo * 0.32 + core * 0.55 + pulse * halo * 0.6) * ends * uAlpha;
+            if (uNight < 0.5) {                                        // day: a crisp ribbon, no halo
+              c = uColor * (0.85 + 0.35 * pulse);
+              a = smoothstep(0.12, 0.3, face) * (0.7 + 0.3 * pulse) * ends * uAlpha;
+            }
             gl_FragColor = vec4(c, a);
             #include <colorspace_fragment>
           }`,
@@ -449,7 +444,7 @@ export class PowerMap {
     this.setIndex(this.lastIndex, true);
   }
 
-  // (re)build the zone visual in the current mode; called by update() and when the mode changes
+  // build the zone visual; called by update()
   buildViz() {
     const c = this.vizCtx;
     if (!c) return;
@@ -460,7 +455,7 @@ export class PowerMap {
     this.world.add(this.vizGroup);
     if (!c.layers.length) { this.viz = null; this.dial = null; return; }
     const { M, night, glow, zc } = c;
-    this.viz = buildZoneViz(THREE, this.mode, c);
+    this.viz = buildZoneViz(THREE, c);
     this.world.add(this.viz.group);
     for (const o of this.viz.pickables) { o.userData.viz = true; this.pickables.push(o); }
     const R0 = this.viz.baseR;
@@ -483,20 +478,6 @@ export class PowerMap {
       this.dial.add(new THREE.Mesh(new THREE.CircleGeometry(R0 * 1.05, 64), new THREE.MeshBasicMaterial({ color: M.zoneEdge, transparent: true, opacity: night ? 0.1 : 0.08, blending: glow, depthWrite: false })));
       this.dial.position.set(zc[0], zc[1], BASE_H + 0.014);
       this.vizGroup.add(this.dial);
-  }
-
-  setViz(mode) {
-    if (!VIZ_MODES.some(m => m.id === mode) || mode === this.mode) return;
-    this.mode = mode;
-    try { localStorage.setItem('mapViz', mode); } catch { /* private mode */ }
-    this.syncVizButtons();
-    if (!this.vizCtx) return;
-    this.buildViz();
-    this.setIndex(this.i, true);
-  }
-
-  syncVizButtons() {
-    for (const b of this.host.querySelectorAll('.map-viz button')) b.setAttribute('aria-pressed', String(b.dataset.viz === this.mode));
   }
 
   stackLayers(R, opts) {
