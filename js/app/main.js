@@ -119,7 +119,7 @@ function writeHash() {
     zone: state.zone, from: state.from, to: state.to, res: state.res, unit: state.unit, tz: state.tz, tab: state.tab,
     panels: [...state.panels].join(','), o: Object.entries(state.opts).filter(([, v]) => v).map(([k]) => k).join(','),
   });
-  history.replaceState(null, '', '#' + p);
+  history.replaceState(history.state, '', '#' + p);
 }
 function readHash() {
   const p = new URLSearchParams(location.hash.slice(1));
@@ -207,18 +207,19 @@ function initSidebar() {
   };
   placeHero();
   wide.addEventListener('change', placeHero);
-  // wide screens: the charts open in their own window over the map, one under the other
+  // wide screens: the charts have their own page in place of the map (the browser's Back returns to the map)
   // (narrow screens: they simply follow the map)
-  const setDock = on => {
-    document.body.classList.toggle('charts-open', on);
-    for (const id of ['dockToggle', 'chartsLaunch']) $(id).setAttribute('aria-expanded', String(on));
-    $('dockHint').textContent = on ? 'close' : 'open';
-    if (on) requestAnimationFrame(() => app.charts.forEach(c => c.resize()));
+  const setPage = on => {
+    if (on === document.body.classList.contains('charts-page')) return;
+    document.body.classList.toggle('charts-page', on);
+    $('chartsLaunch').setAttribute('aria-expanded', String(on));
+    window.scrollTo(0, 0);
+    requestAnimationFrame(() => window.dispatchEvent(new Event('resize'))); // charts and map take their new size
   };
-  $('chartsLaunch').onclick = () => setDock(true);
-  $('dockToggle').onclick = () => setDock(!document.body.classList.contains('charts-open'));
-  document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.body.classList.contains('charts-open') && !rangePickerOpen()) setDock(false); });
-  $('chartsDock').addEventListener('pointerdown', e => { if (e.target === $('chartsDock')) setDock(false); }); // a click on the dimmed backdrop
+  $('chartsLaunch').onclick = () => { history.pushState({ charts: 1 }, '', location.href); setPage(true); };
+  $('dockToggle').onclick = () => { if (history.state?.charts) history.back(); else setPage(false); };
+  window.addEventListener('popstate', e => setPage(!!e.state?.charts));
+  $('dockHint').textContent = 'Map';
   $('sidebarToggle').onclick = () => {
     const open = !document.body.classList.contains('sidebar-open');
     document.body.classList.toggle('sidebar-open', open);
@@ -446,7 +447,7 @@ const wideMq = matchMedia('(min-width: 901px)');
 function fitRow(o, last) {
   o.grid = { ...o.grid, top: 8, bottom: last ? 24 : 6, left: 58, right: 156 }; // same margins on every row, so the times line up
   o.xAxis = { ...o.xAxis, axisLabel: { ...o.xAxis.axisLabel, show: last, fontSize: 10.5 }, axisTick: { ...o.xAxis.axisTick, show: last } };
-  o.yAxis = { ...o.yAxis, name: '', splitNumber: 3, axisLabel: { ...o.yAxis.axisLabel, fontSize: 10 } };
+  o.yAxis = { ...o.yAxis, name: '', splitNumber: 2, axisLabel: { ...o.yAxis.axisLabel, fontSize: 10 } };
   if (o.legend && o.legend.show !== false) o.legend = { ...o.legend, top: 2, bottom: 2, itemGap: 3, itemHeight: 8, itemWidth: 10, pageIconSize: 8, textStyle: { ...o.legend.textStyle, fontSize: 10.5, width: 124 } };
 }
 
@@ -481,7 +482,7 @@ function renderExplorer() {
   const win = wideMq.matches && document.body.classList.contains('app-explorer');
   built.forEach(({ p, b }, i) => {
     if (!b) return;
-    const box = el(`<div class="chartbox" data-p="${p.id}" style="--panel:${p.color}"><h4><span class="ttl">${p.title}</span><span class="help" data-help="${esc(p.help)}">?</span><span class="sub">${esc(b.sub)}</span><span class="when">${esc(periodTxt)}</span><span class="tools"><button data-a="csv" title="Download this panel as CSV">CSV</button><button data-a="png" title="Save as image">PNG</button></span></h4><div class="chart"></div></div>`);
+    const box = el(`<div class="chartbox" data-p="${p.id}" style="--panel:${p.color}"><h4><span class="ttl">${p.title}</span><span class="help" data-help="${esc(p.help)}">?</span><span class="sub" title="${esc(b.sub)}">${esc(b.sub)}</span><span class="when">${esc(periodTxt)}</span><span class="tools"><button data-a="csv" title="Download this panel as CSV">CSV</button><button data-a="png" title="Save as image">PNG</button></span></h4><div class="chart"></div></div>`);
     host.appendChild(box);
     const chartEl = box.querySelector('.chart');
     const extra = compact ? 40 : 0;
