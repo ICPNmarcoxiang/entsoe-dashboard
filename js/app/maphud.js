@@ -111,5 +111,30 @@ export function renderHud(host, d) {
       }).join('')}
     </section>`);
   }
+  // who takes part: the zone's own production and each neighbour, as shares of one bar (a glance is enough)
+  const fl = d.flows.filter(f => !Number.isNaN(f.imp) || !Number.isNaN(f.exp));
+  const impT = fl.reduce((a, f) => a + (f.imp > 0 ? f.imp : 0), 0);
+  const expT = fl.reduce((a, f) => a + (f.exp > 0 ? f.exp : 0), 0);
+  if (fl.length && (impT > 0 || expT > 0)) {
+    const nbName = k => k.replace('_', '-');
+    const seg = (items, tot) => items.filter(o => o.v > 0).map(o => {
+      const p = (100 * o.v) / tot;
+      return `<i style="flex-basis:${p.toFixed(3)}%;--c:${o.color}" title="${esc(o.name)}: ${fmtNum(p, 1)} %">${p >= 7 ? `<span>${o.flag ?? ''}${p >= 14 ? esc(o.short ?? o.name) + ' ' : ''}${fmtNum(p, 0)}%</span>` : ''}</i>`;
+    }).join('');
+    const chips = (items, tot) => items.filter(o => o.v > 0).map(o => `<span class="sh-chip" style="--c:${o.color}"><i></i>${o.flag ?? ''}<em>${esc(o.short ?? o.name)}</em><b>${fmtNum((100 * o.v) / tot, (100 * o.v) / tot < 10 ? 1 : 0)}%</b><small>${qty(o.v, d.unit)}</small></span>`).join('');
+    const imps = fl.map(f => ({ name: `Imports from ${nbName(f.nb)}`, short: nbName(f.nb), flag: flagImg(f.nb), color: f.color, v: f.imp > 0 ? f.imp : 0 })).sort((x, y) => y.v - x.v);
+    const exps = fl.map(f => ({ name: `Exports to ${nbName(f.nb)}`, short: nbName(f.nb), flag: flagImg(f.nb), color: f.color, v: f.exp > 0 ? f.exp : 0 })).sort((x, y) => y.v - x.v);
+    const supT = total + impT;
+    const ownP = supT > 0 ? (100 * total) / supT : 0;
+    panels.push(`<section class="hud-card hud-share">
+      <h5>How much each country takes part${when}</h5>
+      ${supT > 0 && total > 0 ? `<div class="sh-split"><span>${esc(d.zoneName ?? 'Zone')}'s electricity: <b>${fmtNum(ownP, 0)}%</b> own production · <b>${fmtNum(100 - ownP, 0)}%</b> imported</span><div class="sh-thin"><i style="width:${ownP.toFixed(2)}%"></i></div></div>` : ''}
+      ${impT > 0 ? `<div class="sh-row"><span class="sh-lab">Imports from<small>${qty(impT, d.unit)}</small></span><div class="sh-bar">${seg(imps, impT)}</div></div>
+      <div class="sh-chips">${chips(imps, impT)}</div>` : ''}
+      ${expT > 0 ? `<div class="sh-row exp"><span class="sh-lab">Exports to<small>${qty(expT, d.unit)}${total > 0 ? ` · ${fmtNum((100 * expT) / total, 0)}% of production` : ''}</small></span><div class="sh-bar">${seg(exps, expT)}</div></div>
+      <div class="sh-chips">${chips(exps, expT)}</div>` : ''}
+      <p class="sh-note">Each bar is 100%: every country's share of the zone's imports (top) and exports (bottom). Counted hour by hour, so an hour of export is not subtracted from the imports. Colours match the lines on the map.</p>
+    </section>`);
+  }
   host.innerHTML = panels.join('');
 }

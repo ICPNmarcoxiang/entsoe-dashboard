@@ -957,7 +957,14 @@ export class PowerMap {
       load: R.cols.load ? at(R.cols.load.values, R.cols.load.unit) : NaN, loadUnit: R.cols.load?.unit,
       period: P, when, price: priceCol ? price : NaN, priceUnit: pu,
       net: netCol ? at(netCol.values, netCol.unit) : NaN,
-      flows: this.arcs.map(A => ({ nb: A.nb, color: A.color, v: A.v, unit: R.cols[A.id]?.unit ?? '' })),
+      flows: this.arcs.map(A => {
+        const u = R.cols[A.id]?.unit ?? '';
+        // gross per direction: hours of import and hours of export summed separately
+        const imp = at(A.values.map(x => (x > 0 ? x : Number.isNaN(x) ? NaN : 0)), u);
+        const exp = at(A.values.map(x => (x < 0 ? -x : Number.isNaN(x) ? NaN : 0)), u);
+        return { nb: A.nb, color: A.color, v: A.v, unit: u, imp, exp };
+      }),
+      zoneName: AREA_BY_KEY[this.area]?.label ?? this.area,
     });
     const items = this.layers.filter((L, k) => lv[k] > 0).slice().reverse();
     const caption = !this.viz ? '' : !P ? this.viz.caption

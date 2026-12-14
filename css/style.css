@@ -594,6 +594,34 @@ img.flag { width: 16px; height: 12px; border-radius: 2px; object-fit: cover; fle
 .hud-flow .track i.pos { background: linear-gradient(90deg, color-mix(in srgb, var(--pos) 40%, transparent), var(--pos)); box-shadow: 0 0 10px color-mix(in srgb, var(--pos) 60%, transparent); }
 .hud-flow .track i.neg { background: linear-gradient(270deg, color-mix(in srgb, var(--neg) 40%, transparent), var(--neg)); box-shadow: 0 0 10px color-mix(in srgb, var(--neg) 60%, transparent); }
 .hud-flow .v { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
+/* who supplies the zone: one 100 % bar, own production + each neighbour */
+.hud-share { grid-column: 1 / -1; }
+.hud-share .sh-split { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 12px; margin: 0 0 12px; font-size: 12px; color: var(--text-secondary); }
+.hud-share .sh-split b { color: var(--text-primary); font-weight: 600; }
+.hud-share .sh-thin { height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--pos) 70%, transparent); overflow: hidden; }
+.hud-share .sh-thin i { display: block; height: 100%; background: var(--accent); box-shadow: 0 0 10px var(--accent); }
+.hud-share .sh-row { display: grid; grid-template-columns: 116px 1fr; gap: 12px; align-items: center; margin-top: 4px; }
+.hud-share .sh-row.exp { margin-top: 14px; }
+.hud-share .sh-lab { display: flex; flex-direction: column; font-size: 12.5px; font-weight: 600; color: var(--text-primary); line-height: 1.25; }
+.hud-share .sh-lab small { margin: 0; font-size: 10.5px; font-weight: 400; color: var(--text-muted); opacity: 1; }
+.hud-share .sh-bar { display: flex; height: 30px; border-radius: 8px; overflow: hidden; background: var(--surface-1); box-shadow: 0 0 0 1px var(--border) inset; }
+.hud-share .sh-bar i { position: relative; display: flex; align-items: center; justify-content: center; min-width: 2px; height: 100%; font-style: normal; overflow: hidden;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--c) 92%, #fff), var(--c)); box-shadow: 0 0 14px -2px var(--c), inset 0 1px 0 rgba(255, 255, 255, .25); transition: flex-basis .35s ease; }
+.hud-share .sh-bar i + i { border-left: 2px solid var(--surface-2); }
+.hud-share .sh-bar span { display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; font-size: 11.5px; font-weight: 600; color: #fff; white-space: nowrap; text-shadow: 0 1px 2px rgba(0, 0, 0, .45); }
+.hud-share .sh-chips { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 8px 0 0 128px; }
+.hud-share .sh-chip { display: inline-flex; align-items: baseline; gap: 5px; font-size: 11.5px; color: var(--text-secondary); }
+.hud-share .sh-chip > i { align-self: center; width: 9px; height: 9px; border-radius: 3px; background: var(--c); box-shadow: 0 0 8px var(--c); }
+.hud-share .sh-chip img.flag { align-self: center; }
+.hud-share .sh-chip em { font-style: normal; }
+.hud-share .sh-chip b { color: var(--text-primary); font-weight: 600; font-variant-numeric: tabular-nums; }
+.hud-share .sh-chip small { margin-left: 0; color: var(--text-muted); }
+.hud-share .sh-note { margin: 12px 0 0; font-size: 10.5px; color: var(--text-muted); }
+@media (max-width: 900px) {
+  .hud-share .sh-row { grid-template-columns: 1fr; gap: 6px; }
+  .hud-share .sh-chips { margin-left: 0; }
+  .hud-share .sh-split { grid-template-columns: 1fr; gap: 5px; }
+}
 /* the panels sit under the map (they used to cover its southern half) */
 @media (min-width: 901px) {
   .map-stage { height: auto; padding-top: 600px; }
