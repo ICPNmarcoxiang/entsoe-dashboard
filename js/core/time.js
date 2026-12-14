@@ -137,3 +137,13 @@ export function yearChunks(start, end) {
   }
   return out;
 }
+
+/** "30 Nov – 13 Dec 2026" (local ms, inclusive); the year is shown once when both ends share it. */
+export function fmtRange(t0, t1) {
+  const o = { day: 'numeric', month: 'short', timeZone: 'UTC' };
+  const a = new Date(t0); const b = new Date(t1);
+  const y = a.getUTCFullYear() === b.getUTCFullYear();
+  const s0 = a.toLocaleDateString('en-GB', y ? o : { ...o, year: 'numeric' });
+  const s1 = b.toLocaleDateString('en-GB', { ...o, year: 'numeric' });
+  return s0 === s1 ? s1 : `${s0} – ${s1}`;
+}

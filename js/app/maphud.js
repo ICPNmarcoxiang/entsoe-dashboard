@@ -46,7 +46,7 @@ function gauge(prod, cons) {
 
 /**
  * @param host  .map-hud element
- * @param d     { period, layers:[{name,color,v}], unit, load, loadUnit, price, priceUnit, net, flows:[{nb,color,v,unit}] }
+ * @param d     { period, when (the reference period or hour, shown on every panel), layers:[{name,color,v}], unit, load, loadUnit, price, priceUnit, net, flows:[{nb,color,v,unit}] }
  */
 export function renderHud(host, d) {
   if (!host) return;
@@ -58,10 +58,11 @@ export function renderHud(host, d) {
   const shown = gen.filter(L => L.v > 0).sort((a, b) => b.v - a.v).slice(0, 5);
   const vmax = Math.max(1e-9, ...shown.map(L => L.v));
 
+  const when = d.when ? `<span class="when">${esc(d.when)}</span>` : '';
   const panels = [];
   if (gen.length) {
     panels.push(`<section class="hud-card hud-mix">
-      <h5>Production by source</h5>
+      <h5>Production by source${when}</h5>
       <div class="hud-split">
         <div class="ren"><span class="lbl">Renewable</span><b>${qty(ren, d.unit)}</b><em>${pct(ren)}%</em></div>
         <div class="fos"><span class="lbl">Fossil</span><b>${qty(fos, d.unit)}</b><em>${pct(fos)}%</em></div>
@@ -78,7 +79,7 @@ export function renderHud(host, d) {
   if (total > 0 || d.load > 0) {
     const ratio = d.load > 0 && total > 0 ? total / d.load : null;
     panels.push(`<section class="hud-card hud-balance">
-      <h5>Production vs consumption</h5>
+      <h5>Production vs consumption${when}</h5>
       <div class="hud-gwrap">
         ${gauge(total, d.load)}
         <div class="hud-gvals">
@@ -98,8 +99,8 @@ export function renderHud(host, d) {
   if (flows.length) {
     const fmax = Math.max(1e-9, ...flows.map(f => Math.abs(f.v)));
     panels.push(`<section class="hud-card hud-flows">
-      <h5>Exchanges with neighbours</h5>
-      <div class="hud-legend"><span class="neg">◀ export</span><span class="pos">import ▶</span></div>
+      <h5>Net exchanges with neighbours${when}</h5>
+      <div class="hud-legend"><span class="neg">◀ net export</span><span class="pos">net import ▶</span></div>
       ${flows.sort((a, b) => Math.abs(b.v) - Math.abs(a.v)).slice(0, 6).map(f => {
         const w = (Math.abs(f.v) / fmax) * 50;
         return `<div class="hud-flow" style="--c:${f.color}">

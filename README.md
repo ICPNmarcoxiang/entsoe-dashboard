@@ -15,8 +15,8 @@ imbalance prices, with hourly detail across days, weeks or months.
   (Ctrl + wheel also zooms, the slider under the last panel pans).
 - **Units and resolution**: 15 min, hour, day, week, month; MW / GW (average power) or MWh / GWh / TWh
   (energy per interval). Times in the zone's local time, CET/CEST or UTC (DST days handled: 23/25-hour days).
-- **3D map** (night-globe style: dark land, thin borders, an atmospheric haze at the horizon): above the charts, the zone's production by source
-  as a grid of 100 blocks (Generation mix colours; the period's mix, or in the Hour view one block = 1 % of the period's peak), and animated fly lines for the flows with each neighbour (Cross-border
+- **Map** (flat, top-down, north up; dark land and thin borders, edges fading out): above the charts, the zone's production by source
+  as a grid of 100 blocks (Generation mix colours; the period's mix, or in the Hour view one block = 1 % of the period's peak), and animated lines for the net flows with each neighbour (Cross-border
   colours), with flags. Glass panels over the map show, for what the map shows, production by source (renewable vs
   fossil), production vs consumption with price and net imports, and the exchanges with neighbours.
   By default (Period) the map and its panels show the selected period's totals: energy summed, power and prices
@@ -131,7 +131,7 @@ npm start                               # site + local relay at http://localhost
 ```
 
 Zone shapes (`geo/zones.geojson`) are built from [Natural Earth](https://www.naturalearthdata.com) (public domain) by
-`scripts/build_zones.py`; sub-national zones (IT, DK, NO, SE) are approximated by grouping regions. The 3D map uses
+`scripts/build_zones.py`; sub-national zones (IT, DK, NO, SE) are approximated by grouping regions. The map is drawn with
 three.js from jsDelivr. Flags in `vendor/flags/` come from [flag-icons](https://github.com/lipis/flag-icons) (MIT, see
 `vendor/flags/LICENSE`).
 

@@ -1,7 +1,7 @@
 import { AREAS, AREA_BY_KEY } from '../core/areas.js';
 import { DATASETS } from '../core/datasets.js';
 import { resample } from '../core/frame.js';
-import { localToUtc, tzOffset, DAY, fmtLocal } from '../core/time.js';
+import { localToUtc, tzOffset, DAY, fmtLocal, fmtRange } from '../core/time.js';
 import { PANELS, buildPanel, setPinned, isCompact, baseOption } from './charts.js';
 import { renderHero } from './hero.js';
 import { PowerMap } from './map3d.js';
@@ -360,6 +360,8 @@ function renderExplorer() {
   if (frame.area !== state.zone) { $('explorerEmpty').hidden = false; $('mapBox').hidden = true; return; }
   const R = resampleFor(frame);
   renderHero($('hero'), frame, R, displayTz());
+  const tzL = displayTz(); const loc = t => t + tzOffset(tzL, t);
+  const periodTxt = fmtRange(loc(frame.start), loc(frame.end - 1));
   const opts = { ...state.opts };
   const built = [];
   for (const p of PANELS) {
@@ -372,7 +374,7 @@ function renderExplorer() {
   const compact = isCompact();
   built.forEach(({ p, b }, i) => {
     if (!b) return;
-    const box = el(`<div class="chartbox" style="--panel:${p.color}"><h4><span class="ttl">${p.title}</span><span class="help" data-help="${esc(p.help)}">?</span><span class="sub">${esc(b.sub)}</span><span class="tools"><button data-a="csv" title="Download this panel as CSV">CSV</button><button data-a="png" title="Save as image">PNG</button></span></h4><div class="chart"></div></div>`);
+    const box = el(`<div class="chartbox" style="--panel:${p.color}"><h4><span class="ttl">${p.title}</span><span class="help" data-help="${esc(p.help)}">?</span><span class="sub">${esc(b.sub)}</span><span class="when">${esc(periodTxt)}</span><span class="tools"><button data-a="csv" title="Download this panel as CSV">CSV</button><button data-a="png" title="Save as image">PNG</button></span></h4><div class="chart"></div></div>`);
     host.appendChild(box);
     const chartEl = box.querySelector('.chart');
     const extra = compact ? 40 : 0;

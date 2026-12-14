@@ -113,7 +113,7 @@
         </div>
         <div class="mapbox" id="mapBox" hidden>
           <div class="map-head">
-            <h4><span class="ttl">Map</span><span class="help" data-help="The zone's production by source (same colours as the Generation mix chart), as a grid of blocks, and its cross-border flows (same colours as the Cross-border chart). Arrows point where power flows. Period (default) shows the totals of the selected period: energy summed, prices averaged. Hour shows one hour at a time and follows your pointer in the charts below; ▶ plays through the period. Drag to rotate, click a neighbour to open it.">?</span><span class="sub">totals for the selected period</span></h4>
+            <h4><span class="ttl">Map</span><span class="help" data-help="The zone's production by source (same colours as the Generation mix chart), as a grid of blocks, and its cross-border flows (same colours as the Cross-border chart). Arrows point where power flows. Period (default) shows the totals of the selected period: energy summed, prices averaged. Hour shows one hour at a time and follows your pointer in the charts below; ▶ plays through the period. Click a neighbour to open it.">?</span><span class="sub">totals for the selected period</span></h4>
             <div class="map-ctrl"><div class="map-mode" role="group" aria-label="What the map shows"><button type="button" data-mode="period" title="Totals for the whole selected period">Period</button><button type="button" data-mode="hour" title="One hour at a time, following the charts">Hour</button></div><span class="map-time"></span><button class="map-play" aria-label="Play through the period"><span class="i-play">▶</span><span class="i-pause">❚❚</span></button></div>
           </div>
           <div class="map-stage"><div class="map-canvas"></div><div class="map-labels"></div><div class="map-legend"></div><div class="map-hud"></div></div>
@@ -272,7 +272,7 @@
           <div class="card setup-live">
             <h3>Unlock your data</h3>
             <p class="card-sub">Enter your passphrase and press <b>Unlock</b>. Prices, demand and generation then open straight away, with no token needed.</p>
-            <div class="field"><label for="passphrase">Passphrase</label><input id="passphrase" type="password" autocomplete="off" placeholder="the SNAPSHOT_PASSPHRASE you set on GitHub"></div>
+            <div class="field"><label for="passphrase">Passphrase</label><input id="passphrase" type="password" autocomplete="off" placeholder="Passphrase"></div>
             <div class="field-hint">Opens the encrypted copy of prices, load and generation that GitHub downloads for you.</div>
             <div class="field"><label for="mode">Where to get data</label><select id="mode">
               <option value="auto">Automatic: cache → snapshot → live</option>

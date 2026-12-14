@@ -3,7 +3,7 @@
 // neighbours carry the cross-border flows (colours of the Cross-border panel).
 import { PSR, GROUPS, OTHER_COLOR } from '../core/psr.js';
 import { AREA_BY_KEY } from '../core/areas.js';
-import { fmtLocal } from '../core/time.js';
+import { fmtLocal, fmtRange } from '../core/time.js';
 import { borderLayout } from './charts.js';
 import { fmtNum, esc } from './format.js';
 import { THEME } from './theme.js';
@@ -26,19 +26,16 @@ const partsOf = key => COMPOSITE[key] ?? [key];
 const BASE_H = 0.05; // land is a thin flat plate
 
 let THREE = null;
-let OrbitControls = null;
 let FX = null; // post-processing (bloom)
 async function loadThree() {
   if (THREE) return;
   THREE = await import('three');
-  const [oc, ec, rp, ub, op] = await Promise.all([
-    import('three/addons/controls/OrbitControls.js'),
+  const [ec, rp, ub, op] = await Promise.all([
     import('three/addons/postprocessing/EffectComposer.js'),
     import('three/addons/postprocessing/RenderPass.js'),
     import('three/addons/postprocessing/UnrealBloomPass.js'),
     import('three/addons/postprocessing/OutputPass.js'),
   ]);
-  OrbitControls = oc.OrbitControls;
   FX = { ...ec, ...rp, ...ub, ...op };
 }
 
@@ -117,31 +114,25 @@ export class PowerMap {
     this.canvasBox = canvasBox;
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.enabled = false; // flat map seen from above: no shadows to cast
     canvasBox.appendChild(renderer.domElement);
     this.renderer = renderer;
     this.dotTex = radialTexture('rgba(255,255,255,1)', 'rgba(255,255,255,0)', 64);
 
     const scene = new THREE.Scene();
     this.scene = scene;
-    const camera = new THREE.PerspectiveCamera(32, 2, 0.1, 1000);
-    camera.up.set(0, 0, 1);
+    // 2D map: an orthographic camera looking straight down (north up)
+    const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 1000);
+    camera.up.set(0, 1, 0);
     this.camera = camera;
+    this.aspect = 2;
 
     this.hemi = new THREE.HemisphereLight(0xffffff, 0xc9d3e3, 1.6);
     scene.add(this.hemi);
     const sun = new THREE.DirectionalLight(0xffffff, 1.6);
-    sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
-    sun.shadow.bias = -0.0005;
-    sun.shadow.radius = 4;
     scene.add(sun, sun.target);
     this.sun = sun;
 
-    this.controls = new OrbitControls(camera, renderer.domElement);
-    Object.assign(this.controls, { enableDamping: true, dampingFactor: 0.08, maxPolarAngle: 1.2, rotateSpeed: 0.6, enableZoom: false }); // fixed framing: no wheel or pinch zoom, the page scrolls normally
-    this.controls.addEventListener('change', () => { this.dirty = true; this.lastMove = performance.now(); });
     this.reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
     // phones and tablets: no bloom pass (battery, heat); the night look stays
     this.lite = matchMedia('(pointer: coarse)').matches || Math.min(screen.width, screen.height) < 700;
@@ -201,8 +192,25 @@ export class PowerMap {
     this.composer.setPixelRatio(Math.min(this.renderer.getPixelRatio(), 1.25)); // bloom is costly at full retina
     this.dirty = true;
     this.composer.setSize(w, h);
-    this.camera.aspect = w / h;
+    this.aspect = w / h;
+    if (this.view) this.frameView();
+  }
+
+  // fit the orthographic frustum to the zone and its neighbours, leaving room for the glass panels at the bottom
+  frameView() {
+    const { center, size } = this.view;
+    const h = this.canvasBox.clientHeight || 1;
+    const hud = this.host.querySelector('.map-hud');
+    const hudH = hud && getComputedStyle(hud).position === 'absolute' ? hud.getBoundingClientRect().height + 16 : 0;
+    const free = Math.max(0.35, 1 - hudH / h); // share of the height not covered by the panels
+    const halfH = Math.max((size.y / 2) / free, (size.x / 2) / this.aspect, 3) * 1.12;
+    const halfW = halfH * this.aspect;
+    const cy = center.y - halfH * (1 - free); // the zone sits in the middle of the free area
+    Object.assign(this.camera, { left: -halfW, right: halfW, top: halfH, bottom: -halfH });
+    this.camera.position.set(center.x, cy, 100);
+    this.camera.lookAt(center.x, cy, 0);
     this.camera.updateProjectionMatrix();
+    this.dirty = true;
   }
 
   // ---------- data ----------
@@ -294,13 +302,11 @@ export class PowerMap {
     lines(seg.edge, M.edge, night ? 0.9 : 1);
     lines(seg.nb, M.nbEdge, 1);
     lines(seg.zone, M.zoneEdge, 1);
-    const fovT = Math.tan((this.camera.fov * Math.PI) / 360);
-
     // the zone's production: a grid of blocks, one block = 1 % of the period's peak
     this.layers = this.stackLayers(R, opts);
     this.vizCtx = {
       layers: this.layers, u, zc, M, night, glow, BASE_H, stackH: this.stackH, stackMax: this.stackMax, key: this.area,
-      fovT, lite: this.lite, reduceMotion: this.reduceMotion,
+      lite: this.lite, reduceMotion: this.reduceMotion,
       scale: () => this.renderer.domElement.height / 2,
     };
     this.buildViz();
@@ -334,11 +340,14 @@ export class PowerMap {
       const back = Math.min(dist0 * 0.3, u * 5); // land beside the bars, on the neighbour's side
       const e = [zc[0] + ((a[0] - zc[0]) / dist0) * back, zc[1] + ((a[1] - zc[1]) / dist0) * back];
       const dist = dist0 - back;
-      const lift = 0.8 + dist * 0.55 + this.span0 * 0.04;
+      // 2D: the arc bends sideways in the map plane (always to the same side of its direction)
+      const bend = dist * 0.22;
+      const nx = -(e[1] - a[1]) / (dist || 1); const ny = (e[0] - a[0]) / (dist || 1);
+      const zz = BASE_H + 0.3; // above the land and the block grid
       const curve = new THREE.QuadraticBezierCurve3(
-        new THREE.Vector3(a[0], a[1], BASE_H + 0.1),
-        new THREE.Vector3((a[0] + e[0]) / 2, (a[1] + e[1]) / 2, BASE_H + lift),
-        new THREE.Vector3(e[0], e[1], BASE_H + 0.1),
+        new THREE.Vector3(a[0], a[1], zz),
+        new THREE.Vector3((a[0] + e[0]) / 2 + nx * bend, (a[1] + e[1]) / 2 + ny * bend, zz),
+        new THREE.Vector3(e[0], e[1], zz),
       );
       const hexColor = layout.color[id] ?? OTHER_COLOR;
       const color = new THREE.Color(hexColor);
@@ -381,8 +390,8 @@ export class PowerMap {
       const disc = new THREE.Mesh(cubeGeom, new THREE.MeshBasicMaterial({ color: bright, transparent: true, opacity: 0.95, blending: glow }));
       const pad = new THREE.Mesh(discGeom, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.35, blending: glow, depthWrite: false }));
       const halo = new THREE.Mesh(ringGeom, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.6, blending: glow, depthWrite: false, side: THREE.DoubleSide }));
-      post.scale.set(u * 0.07, u * 0.07, u * 1.6);
-      disc.position.z = u * 1.6;
+      post.scale.set(u * 0.07, u * 0.07, u * 0.1); post.visible = false; // seen from above a post is just a dot
+      disc.position.z = u * 0.1;
       pad.scale.setScalar(u * 0.7); halo.scale.setScalar(u * 1.4);
       marker.add(pad, post, disc, halo);
       marker.userData = { disc, halo, phase: Math.random() };
@@ -518,22 +527,15 @@ export class PowerMap {
     neighbourParts.forEach(k => { if (!['RU', 'TR', 'UA', 'BY', 'DZ', 'MA', 'LY', 'KZ', 'IR', 'SY', 'IQ'].includes(k)) add(k); });
     const size = new THREE.Vector2(); box.getSize(size);
     const center = new THREE.Vector2(); box.getCenter(center);
-    const span = Math.max(size.x / Math.max(this.camera.aspect, 1), size.y, 6);
+    const span = Math.max(size.x / Math.max(this.aspect, 1), size.y, 6);
     // tallest hour of the period = about a third of the view, whatever the zone's size
     this.stackH = Math.min(Math.max(span * 0.42, 2), 9);
-    const dist = span * 1.8;
     this.span = span;
     this.u = span / 40;
     this.viewCenter = center;
-    this.controls.target.set(center.x, center.y - span * (this.host.querySelector('.map-hud') && this.canvasBox.clientHeight > 500 ? 0.3 : -0.06), this.stackH * 0.3);
-    this.camera.position.set(center.x, center.y - dist * 0.88, dist * 0.7);
-    this.scene.fog = new THREE.Fog(THEME.map.haze ?? THEME.map.bg, dist * 1.0, dist * 2.3); // far land fades into an atmospheric haze
-    this.controls.minDistance = dist * 0.3;
-    this.controls.maxDistance = dist * 2.5;
-    this.controls.update();
-    const s = this.sun.shadow.camera;
-    Object.assign(s, { left: -span, right: span, top: span, bottom: -span, near: 0.5, far: dist * 4 });
-    s.updateProjectionMatrix();
+    this.view = { center, size };
+    this.scene.fog = null;
+    this.frameView();
     this.sun.position.set(center.x - span * 0.6, center.y - span * 0.9, span * 1.6);
     this.sun.target.position.set(center.x, center.y, 0);
   }
@@ -630,7 +632,8 @@ export class PowerMap {
     const genUnit = this.layers.length ? (R.cols[Object.keys(R.cols).find(id => /^gen:B\d\d$/.test(id))]?.unit ?? '') : '';
     const lv = this.layers.map(L => (P ? agg(L.vals, genUnit) : L.vals[i]) || 0);
     this.viz?.set(i, P ? { vals: lv, full: isEnergy(genUnit) } : null);
-    this.zoneLabel.pos.z = this.viz?.labelZ ?? BASE_H + 0.8; // fixed per look: steady while the hour changes
+    // zone label just north of the block grid (seen from above it would otherwise cover it)
+    if (this.vizCtx) this.zoneLabel.pos.set(this.vizCtx.zc[0], this.vizCtx.zc[1] + (this.viz?.labelDY ?? this.u * 2), BASE_H);
 
     // arcs
     const flowVals = this.arcs.map(A => at(A.values, R.cols[A.id]?.unit));
@@ -649,7 +652,7 @@ export class PowerMap {
       A.marker.visible = !Number.isNaN(v);
       A.marker.userData.disc.scale.setScalar(this.u * (0.35 + 0.45 * Math.sqrt(a)));
       const unit = R.cols[A.id]?.unit ?? '';
-      A.label.v.textContent = Number.isNaN(v) ? '–' : (v >= 0 ? '→ ' : '← ') + txt(Math.abs(v), unit);
+      A.label.v.innerHTML = Number.isNaN(v) ? '–' : (v >= 0 ? '→ <em>net import </em>' : '← <em>net export </em>') + esc(txt(Math.abs(v), unit));
       A.label.el.classList.toggle('exp', v < 0);
     });
     // zone label: name, price, production
@@ -669,16 +672,15 @@ export class PowerMap {
     zl.querySelector('.sub').textContent = sub;
     for (const L of this.labelItems) L.size = null;
     const last = this.lastIndex ?? R.t.length - 1;
-    this.host.querySelector('.map-time').textContent = P
-      ? `${fmtLocal(R.t[0], 'day')} → ${fmtLocal(R.t[last], 'day')}`
-      : fmtLocal(R.t[i], R.res);
+    const when = P ? fmtRange(R.t[0], R.t[last]) : fmtLocal(R.t[i], R.res);
+    this.host.querySelector('.map-time').textContent = when;
     this.onIndex?.(P ? null : R.t[i]); // the charts mark the map's hour only in the hour view
     const netCol = R.cols[this.opts.sched ? 'netsched:total' : 'netflow:total'];
     renderHud(this.host.querySelector('.map-hud'), {
       layers: this.layers.map((L, k) => ({ name: L.name, color: L.color, v: lv[k] })),
       unit: genUnit || R.cols.load?.unit || '',
       load: R.cols.load ? at(R.cols.load.values, R.cols.load.unit) : NaN, loadUnit: R.cols.load?.unit,
-      period: P, price: priceCol ? price : NaN, priceUnit: pu,
+      period: P, when, price: priceCol ? price : NaN, priceUnit: pu,
       net: netCol ? at(netCol.values, netCol.unit) : NaN,
       flows: this.arcs.map(A => ({ nb: A.nb, color: A.color, v: A.v, unit: R.cols[A.id]?.unit ?? '' })),
     });
@@ -718,11 +720,9 @@ export class PowerMap {
   frame() {
     if (!this.visible || document.hidden) return;
     if (this.pendingT !== undefined) this.applyTime();
-    this.controls.update();
-    // ambient animation at ~30 fps; full rate while the camera moves; nothing when motion is reduced
+    // ambient animation at ~30 fps; nothing when motion is reduced
     const now = performance.now();
-    const interacting = now - (this.lastMove || 0) < 600;
-    if (this.reduceMotion ? !this.dirty : (!interacting && !this.dirty && now - (this.lastRender || 0) < 32)) return;
+    if (this.reduceMotion ? !this.dirty : (!this.dirty && now - (this.lastRender || 0) < 32)) return;
     this.lastRender = now;
     this.dirty = false;
     const dt = Math.min(this.clock.getDelta(), 0.1);

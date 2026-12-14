@@ -1,6 +1,6 @@
 // The zone's production on the 3D map: a 10 × 10 grid of blocks. One block = 1 % of the period's peak,
 // coloured by source in the Generation mix order. Returns
-// { group, pickables, baseR, labelZ, caption, set(i, given?) -> top z, tick(t, dt), dispose() }.
+// { group, pickables, baseR, labelZ, labelDY (zone label offset to the north), caption, set(i, given?) -> top z, tick(t, dt), dispose() }.
 
 export function buildZoneViz(THREE, ctx) {
   return grid(THREE, ctx);
@@ -17,8 +17,9 @@ function disposeGroup(group) {
 function grid(THREE, c) {
   const { layers, u, zc, M, night, glow, BASE_H } = c;
   const group = new THREE.Group();
-  const n = 10; const N = n * n; const s = u * 0.8; const g = s * 0.8;
-  const hOn = u * 1.6; const hOff = u * 0.08; const capH = u * 0.03;
+  const n = 10; const N = n * n; const s = u * 0.9; const g = s * 0.82;
+  // seen from above (2D map): blocks are flat tiles, lit ones a touch higher so their edges and plates read
+  const hOn = u * 0.22; const hOff = u * 0.06; const capH = u * 0.02;
   const white = new THREE.Color(0xffffff);
   const geom = new THREE.BoxGeometry(g, g, 1).translate(0, 0, 0.5);
   // blocks drawn by a shader: LED segments up the sides, glowing edges, darker at the foot, a light running up
@@ -122,7 +123,7 @@ function grid(THREE, c) {
   };
   let first = true;
   return {
-    group, pickables: [mesh], baseR: hb * 1.25, labelZ: BASE_H + hOn + c.stackH * 0.55,
+    group, pickables: [mesh], baseR: hb * 1.25, labelZ: BASE_H + hOn, labelDY: hb + s * 0.4,
     caption: "1 block = 1 % of the period's peak",
     // set(i): the hour i. set(i, { vals, full }): given values per source (the period's totals or means);
     // full = every block lit, split by share (a total has no peak to compare with)

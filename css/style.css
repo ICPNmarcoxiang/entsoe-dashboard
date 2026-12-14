@@ -251,6 +251,12 @@ main { padding: 18px 20px 48px 10px; min-width: 0; }
 .tile-sub .neg { color: var(--pos); font-weight: 600; }
 .spark { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 42px; pointer-events: none; overflow: visible; }
 .tile:has(.spark) .tile-sub { margin-bottom: 32px; }
+.tile-period { font-size: 10.5px; color: var(--text-muted); margin-top: 3px; position: relative; z-index: 1; font-variant-numeric: tabular-nums; }
+.tile:has(.spark):has(.tile-period) .tile-sub { margin-bottom: 0; }
+.tile:has(.spark) .tile-period { margin-bottom: 32px; }
+.hero-period { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; font-size: 12.5px; color: var(--text-secondary); padding: 2px 2px 0; }
+.hero-period .lbl { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--text-muted); }
+.hero-period b { font-weight: 600; color: var(--text-primary); font-size: 14px; font-variant-numeric: tabular-nums; }
 .meter { position: relative; height: 6px; border-radius: 999px; background: var(--surface-3); margin-top: 10px; overflow: hidden; }
 .meter span { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, color-mix(in srgb, var(--tile) 55%, transparent), var(--tile)); box-shadow: 0 0 12px var(--tile); }
 .mixbar { position: relative; display: flex; height: 10px; border-radius: 999px; overflow: hidden; margin-top: 11px; gap: 2px; }
@@ -284,6 +290,7 @@ main { padding: 18px 20px 48px 10px; min-width: 0; }
 .chartbox h4 .ttl, .map-head h4 .ttl { display: inline-flex; align-items: center; gap: 9px; }
 .chartbox h4 .ttl::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--panel, var(--accent)); box-shadow: 0 0 10px var(--panel, var(--accent)); }
 .chartbox h4 .sub, .map-head h4 .sub { font-weight: 400; color: var(--text-muted); font-size: 12px; }
+.chartbox h4 .when { font-size: 11.5px; font-weight: 500; color: var(--text-secondary); padding: 2px 8px; border-radius: 999px; background: var(--surface-2, rgba(127,127,127,.12)); border: 1px solid var(--border); font-variant-numeric: tabular-nums; }
 .chartbox .tools { margin-left: auto; display: flex; gap: 6px; }
 .chartbox .tools button {
   border: 1px solid var(--border-strong); background: var(--surface-2); border-radius: 9px; padding: 5px 10px;
@@ -401,7 +408,7 @@ table.data .sw { display: inline-block; width: 10px; height: 10px; border-radius
 .mapbox.playing .map-play .i-play { display: none; }
 .mapbox.playing .map-play .i-pause { display: inline; }
 .map-stage {
-  position: relative; height: 640px; margin: 10px -10px 0 -14px; overflow: hidden;
+  position: relative; height: 720px; margin: 10px -10px 0 -14px; overflow: hidden;
   background:
     linear-gradient(var(--map-grid) 1px, transparent 1px) 0 0 / 44px 44px,
     linear-gradient(90deg, var(--map-grid) 1px, transparent 1px) 0 0 / 44px 44px,
@@ -412,7 +419,7 @@ table.data .sw { display: inline-block; width: 10px; height: 10px; border-radius
 /* vignette over the 3D scene, under labels and panels */
 .map-stage::after { content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none;
   background: radial-gradient(120% 90% at 50% 35%, transparent 55%, color-mix(in srgb, var(--bg) 70%, transparent) 100%); }
-.map-canvas canvas { display: block; width: 100% !important; height: 100% !important; cursor: grab; touch-action: pan-y; }
+.map-canvas canvas { display: block; width: 100% !important; height: 100% !important; cursor: default; touch-action: pan-y; }
 .map-labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 2; }
 .map-label {
   position: absolute; left: 0; top: 0; white-space: nowrap; font-size: 11.5px; line-height: 1.35; color: var(--label-text);
@@ -440,6 +447,7 @@ img.flag { width: 16px; height: 12px; border-radius: 2px; object-fit: cover; fle
 .map-label.nb { border-left: 3px solid var(--c, #9a9a9a); align-items: flex-start; box-shadow: 0 8px 24px rgba(0, 0, 0, .28), -4px 0 14px -6px var(--c, transparent); }
 .map-label.nb span { color: var(--pos); font-variant-numeric: tabular-nums; }
 .map-label.nb.exp span { color: var(--neg); }
+.map-label.nb em { font-style: normal; }
 .map-label.muted { opacity: .7; padding: 2px 7px; font-size: 10.5px; border-left-width: 1px; }
 .map-legend {
   position: absolute; left: 14px; top: 14px; z-index: 3; display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--label-text);
@@ -460,7 +468,8 @@ img.flag { width: 16px; height: 12px; border-radius: 2px; object-fit: cover; fle
   border: 1px solid var(--label-border); backdrop-filter: blur(16px) saturate(150%); -webkit-backdrop-filter: blur(16px) saturate(150%);
   box-shadow: 0 18px 40px rgba(0, 0, 0, .35), inset 0 1px 0 rgba(255, 255, 255, .07);
 }
-.hud-card h5 { margin: 0 0 10px; font-size: 13px; font-weight: 500; letter-spacing: -.01em; }
+.hud-card h5 { margin: 0 0 10px; font-size: 13px; font-weight: 500; letter-spacing: -.01em; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 8px; }
+.hud-card h5 .when { font-size: 10.5px; font-weight: 400; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .hud-card small { font-size: .62em; font-weight: 500; margin-left: 3px; opacity: .7; }
 .hud-split { display: grid; grid-template-columns: 1fr 1fr; border-radius: 12px; overflow: hidden; border: 1px solid var(--label-border); margin-bottom: 12px; }
 .hud-split > div { padding: 7px 10px; display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 0 8px; }
@@ -496,7 +505,7 @@ img.flag { width: 16px; height: 12px; border-radius: 2px; object-fit: cover; fle
 .hud-foot b { font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .hud-foot span { font-size: 11px; color: var(--text-secondary); }
 .hud-foot .pos b { color: var(--pos); } .hud-foot .neg b { color: var(--neg); }
-.hud-legend { display: flex; justify-content: space-between; font-size: 10.5px; margin: -4px 0 6px; padding: 0 86px 0 82px; }
+.hud-legend { display: flex; justify-content: space-between; font-size: 10.5px; margin: -4px 0 6px; padding: 0 70px 0 66px; }
 .hud-legend .pos, .hud-flow .pos { color: var(--pos); } .hud-legend .neg, .hud-flow .neg { color: var(--neg); }
 .hud-flow { display: grid; grid-template-columns: 84px 1fr 78px; align-items: center; gap: 8px; font-size: 12px; padding: 4px 0; }
 .hud-flow .nb { display: flex; align-items: center; gap: 6px; font-weight: 600; white-space: nowrap; }
@@ -548,6 +557,7 @@ img.flag { width: 16px; height: 12px; border-radius: 2px; object-fit: cover; fle
   .chartbox { padding: 12px 4px 4px 10px; border-radius: var(--radius-md); }
   .chartbox h4 { font-size: 15px; }
   .chartbox h4 .sub { flex-basis: 100%; margin-left: 17px; }
+  .chartbox h4 .when { margin-left: 17px; }
   .tabs { mask-image: linear-gradient(90deg, #000 85%, transparent); -webkit-mask-image: linear-gradient(90deg, #000 85%, transparent); }
   .tabs button { min-height: 40px; }
   .theme-toggle button { width: 38px; height: 34px; }
@@ -570,6 +580,8 @@ img.flag { width: 16px; height: 12px; border-radius: 2px; object-fit: cover; fle
   .map-label { font-size: 10.5px; padding: 3px 7px; }
   .map-label.zone { font-size: 11px; padding: 5px 9px; }
   .map-label.zone .price { font-size: 13px; }
+  .map-label.nb em { display: none; } /* small screens: the panel below says the flows are net */
+  .map-label.zone .sub { display: none; }
   .map-legend { display: none; }
 }
 @media (max-width: 480px) {

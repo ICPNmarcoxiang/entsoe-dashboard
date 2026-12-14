@@ -1,7 +1,7 @@
 // Headline tiles above the Explorer charts: the period at a glance, with a sparkline each.
 import { computeStats } from '../core/analysis.js';
 import { PSR, GROUPS } from '../core/psr.js';
-import { tzOffset } from '../core/time.js';
+import { tzOffset, fmtRange } from '../core/time.js';
 import { fmtNum, esc } from './format.js';
 
 // Average a series down to at most `max` points so a sparkline stays light.
@@ -55,12 +55,13 @@ function energy(mwh) {
   return `${fmtNum(mwh, 0)} MWh`;
 }
 
-const tile = ({ cls = '', icon, color, label, value, unit = '', sub = '', spark = '', help = '', extra = '' }) => `
+const tile = ({ cls = '', icon, color, label, value, unit = '', sub = '', spark = '', help = '', extra = '', period = '' }) => `
   <div class="tile ${cls}" style="--tile:${color}">
     <div class="tile-head"><span class="tile-icon" aria-hidden="true">${icon}</span><span class="tile-label">${label}</span>${help ? `<span class="help" data-help="${esc(help)}">?</span>` : ''}</div>
     <div class="tile-value">${value}${unit ? `<span class="tile-unit">${unit}</span>` : ''}</div>
     ${extra}
     <div class="tile-sub">${sub}</div>
+    ${period ? `<div class="tile-period">${period}</div>` : ''}
     ${spark}
   </div>`;
 
@@ -71,12 +72,19 @@ export function renderHero(host, frame, R, tz) {
   const col = id => R.cols[id]?.values;
   const when = t => new Date(t + tzOffset(tz, t)).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' });
   const tiles = [];
+  // every tile states the period it sums up
+  const loc = t => t + tzOffset(tz, t);
+  const t0 = loc(frame.start); const t1 = loc(frame.end - 1); // end is exclusive
+  const days = Math.max(1, Math.round((frame.end - frame.start) / 86400000));
+  const range = fmtRange(t0, t1);
+  const tileRaw = tile;
+  const tileP = o => tileRaw({ period: esc(range), ...o });
 
   const p = st.price;
   if (p && Number.isFinite(p.base)) {
     const priceId = R.cols.price ? 'price' : Object.keys(R.cols).find(id => id.startsWith('price:'));
     const neg = p.negHours > 0 ? ` · <b class="neg">${fmtNum(p.negHours, p.negHours < 10 ? 1 : 0)} h below zero</b>` : '';
-    tiles.push(tile({
+    tiles.push(tileP({
       icon: '€', color: '#7c8cff', label: 'Average price', value: fmtNum(p.base, 0), unit: (p.unit || '€/MWh').replace('EUR', '€'),
       sub: `from ${fmtNum(p.min, 0)} to ${fmtNum(p.max, 0)}${neg}`, spark: sparkline(col(priceId), '#7c8cff', { zero: p.min < 0 }),
       help: 'Average wholesale (day-ahead) price over the period, in euros per megawatt-hour. 100 €/MWh is 10 cents per kWh, before network costs and taxes.',
@@ -85,7 +93,7 @@ export function renderHero(host, frame, R, tz) {
 
   if (st.resShare && Number.isFinite(st.resShare.meanMW)) {
     const share = st.resShare.meanMW;
-    tiles.push(tile({
+    tiles.push(tileP({
       icon: '🌱', color: '#3ddc97', label: 'Renewables', value: fmtNum(share, 0), unit: '%',
       sub: `ranged ${fmtNum(st.resShare.minMW, 0)}–${fmtNum(st.resShare.maxMW, 0)} %`,
       extra: `<div class="meter"><span style="width:${Math.max(0, Math.min(100, share)).toFixed(1)}%"></span></div>`,
@@ -106,7 +114,7 @@ export function renderHero(host, frame, R, tz) {
     const [topName, topShare] = groups[0];
     const second = groups[1];
     const bar = `<div class="mixbar">${groups.filter(([, s]) => s >= 0.5).map(([g, s]) => `<span style="width:${s.toFixed(2)}%;background:${GROUPS[g]?.color ?? '#aaa'}" title="${esc(g)}: ${fmtNum(s, 1)} %"></span>`).join('')}</div>`;
-    tiles.push(tile({
+    tiles.push(tileP({
       icon: '🏭', color: GROUPS[topName]?.color ?? '#e8892b', label: 'Main source', value: esc(topName), unit: `${fmtNum(topShare, 0)} %`,
       sub: second ? `then ${esc(second[0])} ${fmtNum(second[1], 0)} %` : '', extra: bar, cls: 'tile-mix',
       help: 'The type of power plant that produced the most electricity in this period. The bar shows the whole mix.',
@@ -114,7 +122,7 @@ export function renderHero(host, frame, R, tz) {
   }
 
   if (st.load) {
-    tiles.push(tile({
+    tiles.push(tileP({
       icon: '🏠', color: '#9aa6c4', label: 'Peak demand', value: fmtNum(st.load.maxMW / 1000, 1), unit: 'GW',
       sub: `${when(st.load.tMax)} · total ${energy(st.load.energyMWh)}`, spark: sparkline(col('load'), '#9aa6c4'),
       help: 'The highest electricity consumption in the period (average power in that interval), and the total energy consumed.',
@@ -124,7 +132,7 @@ export function renderHero(host, frame, R, tz) {
   if (st.netImport) {
     const ni = st.netImport.energyMWh;
     const ofLoad = st.load?.energyMWh > 0 ? ` · ${fmtNum((100 * Math.abs(ni)) / st.load.energyMWh, 0)} % of demand` : '';
-    tiles.push(tile({
+    tiles.push(tileP({
       icon: '⇄', color: '#4f8dff', label: ni >= 0 ? 'Net imports' : 'Net exports', value: energy(Math.abs(ni)).split(' ')[0], unit: energy(Math.abs(ni)).split(' ')[1],
       sub: `${ni >= 0 ? 'more in than out' : 'more out than in'}${ofLoad}`, spark: sparkline(col('netflow:total'), '#4f8dff', { zero: true }),
       help: 'Electricity received from neighbouring zones minus electricity sent to them (physical flows). Above the dashed line = importing.',
@@ -132,6 +140,7 @@ export function renderHero(host, frame, R, tz) {
   }
 
   host.hidden = !tiles.length;
-  host.innerHTML = tiles.join('');
+  const head = range ? `<div class="hero-period"><span class="lbl">Reference period</span><b>${esc(range)}</b><span>${days} day${days > 1 ? 's' : ''} · ${esc(tz === 'UTC' ? 'UTC' : 'time zone ' + tz.replace(/_/g, ' '))} · all figures below refer to this period</span></div>` : '';
+  host.innerHTML = head + tiles.join('');
   host.querySelectorAll('.help:not([tabindex])').forEach(h => { h.tabIndex = 0; h.setAttribute('role', 'note'); h.setAttribute('aria-label', h.dataset.help); });
 }
