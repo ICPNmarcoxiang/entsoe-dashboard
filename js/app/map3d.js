@@ -120,7 +120,7 @@ export class PowerMap {
     this.playing = false;
     let saved = null;
     try { saved = localStorage.getItem('mapViz'); } catch { /* private mode */ }
-    this.mode = VIZ_MODES.some(m => m.id === saved) ? saved : 'tower';
+    this.mode = VIZ_MODES.some(m => m.id === saved) ? saved : 'grid';
   }
 
   async init() {
@@ -326,7 +326,7 @@ export class PowerMap {
     this.layers = this.stackLayers(R, opts);
     this.vizCtx = {
       layers: this.layers, u, zc, M, night, glow, BASE_H, stackH: this.stackH, stackMax: this.stackMax, key: this.area,
-      fovT: Math.tan((this.camera.fov * Math.PI) / 360), lite: this.lite,
+      fovT: Math.tan((this.camera.fov * Math.PI) / 360), lite: this.lite, reduceMotion: this.reduceMotion,
       scale: () => this.renderer.domElement.height / 2,
     };
     this.buildViz();
@@ -368,12 +368,41 @@ export class PowerMap {
       );
       const hexColor = layout.color[id] ?? OTHER_COLOR;
       const color = new THREE.Color(hexColor);
-      const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 64, 1, 8, false),
-        new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.55, blending: glow, depthWrite: false }));
+      // the beam: a hot core inside a soft halo, fading at both ends, with pulses of energy running the flow's way
+      const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 96, 1, 12, false), new THREE.ShaderMaterial({
+        uniforms: {
+          uColor: { value: color }, uAlpha: { value: 0.9 }, uPhase: { value: 0 }, uDir: { value: 1 },
+          uDash: { value: Math.max(2, Math.round(curve.getLength() / (this.u * 4))) }, uNight: { value: night ? 1 : 0 },
+        },
+        vertexShader: `varying vec2 vUv; varying vec3 vN; varying vec3 vV;
+          void main() {
+            vUv = uv;
+            vec4 mv = modelViewMatrix * vec4(position, 1.0);
+            vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz);
+            gl_Position = projectionMatrix * mv;
+          }`,
+        fragmentShader: `uniform vec3 uColor; uniform float uAlpha; uniform float uPhase; uniform float uDir; uniform float uDash; uniform float uNight;
+          varying vec2 vUv; varying vec3 vN; varying vec3 vV;
+          void main() {
+            float face = abs(dot(normalize(vN), normalize(vV)));     // 1 on the beam's axis, 0 at its edge
+            float halo = pow(face, 1.8);
+            float core = pow(face, 12.0);
+            float ends = smoothstep(0.0, 0.07, vUv.x) * smoothstep(1.0, 0.93, vUv.x);
+            float k = fract(vUv.x * uDash - uPhase);
+            if (uDir < 0.0) k = 1.0 - k;
+            float pulse = smoothstep(0.45, 0.94, k) * (1.0 - smoothstep(0.94, 1.0, k)); // bright head, long tail
+            vec3 hot = mix(uColor, vec3(1.0), mix(0.35, 0.4, uNight));
+            vec3 c = uColor * (0.55 + 0.45 * pulse) + hot * (core * mix(0.9, 0.5, uNight) + pulse * core * 0.6);
+            float a = (halo * mix(0.55, 0.32, uNight) + core * 0.55 + pulse * halo * 0.6) * ends * uAlpha;
+            gl_FragColor = vec4(c, a);
+            #include <colorspace_fragment>
+          }`,
+        transparent: true, blending: glow, depthWrite: false,
+      }));
       this.world.add(tube);
       const headMat = new THREE.MeshBasicMaterial({ color: night ? color.clone().lerp(white, 0.15) : color, transparent: true, opacity: 0.85, blending: glow, depthWrite: false });
-      const comets = Array.from({ length: 3 }, (_, c) => ({
-        u: c / 3,
+      const comets = Array.from({ length: 1 }, (_, c) => ({
+        u: c,
         balls: Array.from({ length: 12 }, (_, j) => {
           const b = new THREE.Mesh(ballGeom, headMat);
           b.userData.f = 1 - j / 12.5; // taper
@@ -643,15 +672,16 @@ export class PowerMap {
       const a = Number.isNaN(v) ? 0 : Math.abs(v) / this.maxFlow;
       A.v = v;
       A.dir = v >= 0 ? 1 : -1; // + import: from neighbour into the zone
-      const r = Number.isNaN(v) ? 0.012 : 0.02 + 0.17 * Math.sqrt(a);
+      const r = Number.isNaN(v) ? 0.015 : 0.03 + 0.22 * Math.sqrt(a);
       const rq = Math.round(r * 200) / 200; // reuse one geometry per (rounded) thickness
       A.tubes ??= new Map();
-      if (!A.tubes.has(rq)) A.tubes.set(rq, new THREE.TubeGeometry(A.curve, 64, rq, 8, false));
+      if (!A.tubes.has(rq)) A.tubes.set(rq, new THREE.TubeGeometry(A.curve, 96, rq, 12, false));
       A.tube.geometry = A.tubes.get(rq);
-      A.tube.material.opacity = Number.isNaN(v) ? 0.12 : 0.45;
+      A.tube.material.uniforms.uAlpha.value = Number.isNaN(v) ? 0.25 : 1;
+      A.tube.material.uniforms.uDir.value = A.dir;
       A.speed = 0.07 + 0.4 * a;
       const live = !Number.isNaN(v) && a > 0.01;
-      const head = r * 0.65 + 0.022;
+      const head = r * 0.45 + 0.02;
       for (const c of A.comets) for (const b of c.balls) { b.visible = live; b.scale.setScalar(head * b.userData.f); }
       A.marker.visible = !Number.isNaN(v);
       A.marker.userData.disc.scale.setScalar(this.u * (0.35 + 0.45 * Math.sqrt(a)));
@@ -727,6 +757,7 @@ export class PowerMap {
     const dt = Math.min(this.clock.getDelta(), 0.1);
     const t = this.reduceMotion ? 0.35 : this.clock.elapsedTime;
     for (const A of this.arcs ?? []) {
+      if (!this.reduceMotion) A.tube.material.uniforms.uPhase.value += dt * A.speed * A.dir * A.tube.material.uniforms.uDash.value * 0.6;
       for (const c of A.comets) {
         if (!c.balls[0].visible) continue;
         if (!this.reduceMotion) c.u = (c.u + dt * A.speed * A.dir + 1) % 1;
