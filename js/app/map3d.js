@@ -181,7 +181,7 @@ export class PowerMap {
     };
     renderer.domElement.addEventListener('pointerleave', () => { this.pickEv = null; this.setHover(null); });
 
-    this.host.querySelector('.map-play').onclick = () => this.togglePlay();
+    const pb = this.host.querySelector('.map-play'); if (pb) pb.onclick = () => this.togglePlay();
     const mb = this.host.querySelector('.map-mode');
     if (mb) mb.onclick = e => { const b = e.target.closest('button[data-mode]'); if (b) this.setMode(b.dataset.mode); };
     this.metric = localStorage.getItem('entsoe-map-metric') || 'price';
@@ -190,7 +190,7 @@ export class PowerMap {
     this.syncChoroUi();
     this.syncMode();
 
-    new ResizeObserver(() => this.resize()).observe(canvasBox);
+    new ResizeObserver(() => { if (!this.rzRaf) this.rzRaf = requestAnimationFrame(() => { this.rzRaf = 0; this.resize(); }); }).observe(canvasBox); // one resize per frame at most
     this.visible = true;
     new IntersectionObserver(es => { this.visible = es[0].isIntersecting; }).observe(canvasBox);
     this.resize();
@@ -307,7 +307,7 @@ export class PowerMap {
     }
     if (key === this.hoverKey) return;
     this.hoverKey = key;
-    if (this.hover) { this.hover.group.traverse(o => { if (o.geometry && !o.userData.shared) o.geometry.dispose(); o.material?.dispose?.(); }); this.hover.group.removeFromParent(); this.hover = null; }
+    if (this.hover) { const H = this.hover; H.out = performance.now(); H.from = H.fillMat.opacity; (this.hoverOut ??= []).push(H); this.hover = null; } // fades out in tickHover
     tip.classList.toggle('on', !!key);
     this.dirty = true;
     if (!key) return;
@@ -323,18 +323,30 @@ export class PowerMap {
     // fill: the country's own slab, tinted, fading in
     const fillMat = new THREE.MeshBasicMaterial({ color: accent, transparent: true, opacity: 0, depthWrite: false, blending: night ? THREE.AdditiveBlending : THREE.NormalBlending, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     const meshes = (this.pickables ?? []).filter(o => o.userData.key === key && !o.userData.viz);
-    for (const m of meshes) { const f = new THREE.Mesh(m.geometry, fillMat); f.position.z = 0.004; f.renderOrder = 20; f.userData.shared = true; group.add(f); }
+    for (const m of meshes) { const f = new THREE.Mesh(m.geometry, fillMat); f.position.copy(m.position); f.position.z += 0.004; f.renderOrder = 20; f.userData.shared = true; group.add(f); }
     this.hoverMeshes = meshes.length;
     this.world.add(group);
     this.hover = { group, fillMat, t0: performance.now(), night };
   }
 
   tickHover(t) {
-    const H = this.hover; if (!H) return;
-    const e = Math.min(1, (performance.now() - H.t0) / 260);
-    const ease = 1 - (1 - e) ** 3;
-    H.fillMat.opacity = ease * (H.night ? 0.2 : 0.22);
-    if (e < 1) this.dirty = true;
+    // a soft light-up: ease in over 220 ms, ease out over 260 ms when the mouse moves on
+    const now = performance.now();
+    const H = this.hover;
+    if (H) {
+      const e = Math.min(1, (now - H.t0) / 220);
+      H.fillMat.opacity = (1 - (1 - e) ** 3) * (H.night ? 0.16 : 0.18);
+      if (e < 1) this.dirty = true;
+    }
+    if (this.hoverOut?.length) {
+      this.hoverOut = this.hoverOut.filter(O => {
+        const e = Math.min(1, (now - O.out) / 260);
+        O.fillMat.opacity = O.from * (1 - e) ** 2;
+        if (e < 1) return true;
+        O.group.removeFromParent(); O.fillMat.dispose(); return false;
+      });
+      this.dirty = true;
+    }
   }
 
   resize() {
@@ -902,7 +914,7 @@ export class PowerMap {
     for (const L of this.labelItems) L.size = null;
     const last = this.lastIndex ?? R.t.length - 1;
     const when = P ? fmtRange(R.t[0], R.t[last]) : fmtLocal(R.t[i], R.res);
-    this.host.querySelector('.map-time').textContent = when;
+    const mt = this.host.querySelector('.map-time'); if (mt) mt.textContent = when;
     this.onIndex?.(P ? null : R.t[i]); // the charts mark the map's hour only in the hour view
     const netCol = R.cols[this.opts.sched ? 'netsched:total' : 'netflow:total'];
     renderHud(this.host.querySelector('.map-hud'), {
@@ -936,7 +948,7 @@ export class PowerMap {
     this.onPlay?.();
     this.playing = true;
     this.host.classList.add('playing');
-    this.host.querySelector('.map-play').setAttribute('aria-label', 'Pause');
+    this.host.querySelector('.map-play')?.setAttribute('aria-label', 'Pause');
     const end = this.lastIndex ?? this.R.t.length - 1;
     if (this.i >= end) { this.setIndex(0); this.onTimeChange?.(this.R.t[0]); }
     const stepMs = Math.max(30, Math.min(120, 12000 / this.R.t.length));
@@ -1049,6 +1061,7 @@ export class PowerMap {
 
   disposeWorld() {
     if (this.hover) { this.hover.group.removeFromParent(); this.hover.group.traverse(o => { if (o.geometry && !o.userData.shared) o.geometry.dispose(); o.material?.dispose?.(); }); this.hover = null; this.hoverKey = null; this.tip?.classList.remove('on'); }
+    for (const O of this.hoverOut ?? []) { O.group.removeFromParent(); O.fillMat.dispose(); } this.hoverOut = [];
     this.world?.traverse(o => { o.geometry?.dispose(); if (o.material && o.material !== this._keep) o.material.dispose?.(); o.userData?.choroMat?.dispose(); o.userData?.baseMat?.dispose?.(); });
     this.world?.clear();
     this.arcs = [];

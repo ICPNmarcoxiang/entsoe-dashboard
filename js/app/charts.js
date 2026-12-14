@@ -37,7 +37,8 @@ export const PANELS = [
 ];
 
 // Narrow screens: legend under the chart instead of on the right.
-export const isCompact = () => typeof window !== 'undefined' && window.innerWidth < 760;
+// narrow charts (phones, or the Explorer's column beside the map): legend under the chart, small margins
+export const isCompact = () => typeof window !== 'undefined' && (window.innerWidth < 760 || (document.body.classList.contains('charts-side') && document.body.classList.contains('app-explorer')));
 
 // ---------- helpers ----------
 function pairs(R, values, { step = true } = {}) {

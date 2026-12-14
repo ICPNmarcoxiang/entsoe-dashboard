@@ -8,6 +8,7 @@ import { orderIds, csvWide, defaultCsvStyle } from './export.js';
 import { PowerMap } from './map3d.js';
 import { THEME, initTheme, setTheme } from './theme.js';
 import { enhanceSelect, ddOpenIn } from './dropdown.js';
+import { openRangePicker, rangePickerOpen } from './rangepicker.js';
 import { Snapshot, loadSettings, makeLoader } from './sources.js';
 import { esc, el, download } from './format.js';
 import * as views from './views.js';
@@ -143,8 +144,6 @@ function initSidebar() {
   $('example').innerHTML += EXAMPLES.map((e, i) => `<option value="${i}">${esc(e.label)}</option>`).join('');
 
   zone.onchange = () => { state.zone = zone.value; changed(true); };
-  $('from').onchange = () => { state.from = $('from').value; changed(true); };
-  $('to').onchange = () => { state.to = $('to').value; changed(true); };
   $('preset').querySelectorAll('[data-preset]').forEach(b => { b.onclick = () => {
     const v = b.dataset.preset;
     const r = presetRange(v);
@@ -171,7 +170,7 @@ function initSidebar() {
     document.body.classList.remove('sidebar-peek');
     // unpinned: the panel slides away now, even with the pointer still on it (until the pointer leaves)
     document.body.classList.toggle('sidebar-suppress', !on);
-    setTimeout(() => window.dispatchEvent(new Event('resize')), 300); // charts and map take the new width
+    requestAnimationFrame(() => window.dispatchEvent(new Event('resize'))); // charts and map take the new width (the page no longer animates it)
   };
   $('sidebarCollapse').onclick = togglePin;
   $('sbPin').onclick = togglePin;
@@ -181,7 +180,7 @@ function initSidebar() {
     if (on) { if (!document.body.classList.contains('sidebar-suppress')) document.body.classList.add('sidebar-peek'); }
     else peekTimer = setTimeout(() => {
       const f = document.activeElement;
-      if (($('sidebar').contains(f) && f.matches('select, input')) || ddOpenIn($('sidebar'))) return; // a list or date picker is open
+      if (($('sidebar').contains(f) && f.matches('select, input')) || ddOpenIn($('sidebar')) || rangePickerOpen()) return; // a list or the calendar is open
       document.body.classList.remove('sidebar-peek');
     }, 380);
   };
@@ -196,15 +195,22 @@ function initSidebar() {
     const hero = $('hero'); const side = document.querySelector('#mapBox .map-side');
     const strip = document.querySelector('#mapBox .strip-card'); const stage = document.querySelector('#mapBox .map-stage');
     if (!hero || !side) return;
+    const head = $('chartsHead'); const charts = $('charts'); const dock = $('chartsDock');
+    const was = document.body.classList.contains('charts-side');
     if (wide.matches) {
-      // key figures first, then the price over the period (the hour scrubber), then the cards
+      // key figures, the price over the period (the hour scrubber), the charts, then the summary cards
       if (hero.parentElement !== side) side.prepend(hero);
       if (strip && strip.parentElement !== side) hero.after(strip);
+      if (head.parentElement !== side) { (strip ?? hero).after(head); head.after(charts); }
+      document.body.classList.remove('charts-open');
     } else {
       if (hero.parentElement === side) $('mapBox').before(hero);
       if (strip && strip.parentElement === side) stage.after(strip);
+      if (head.parentElement === side) { dock.append(head, charts); }
     }
-    app.charts?.forEach(c => c.resize());
+    document.body.classList.toggle('charts-side', wide.matches);
+    if (was !== wide.matches && app.frame) renderCurrent(); // legends go under the charts in the column
+    else app.charts?.forEach(c => c.resize());
   };
   placeHero();
   wide.addEventListener('change', placeHero);
@@ -229,11 +235,14 @@ function initSidebar() {
     document.body.classList.toggle('sidebar-open', open);
     $('sidebarToggle').setAttribute('aria-expanded', String(open));
   };
-  $('customBtn').onclick = () => {
-    const box = $('customDates'); box.hidden = !box.hidden;
-    $('customBtn').setAttribute('aria-expanded', String(!box.hidden));
-    if (!box.hidden) $('from').focus();
-  };
+  // the period opens a calendar: click the first day, then the last
+  const pickRange = btn => openRangePicker(btn, {
+    from: state.from, to: state.to, min: '2015-01-01', max: addDays(iso(today), 1),
+    onPick: (from, to) => { Object.assign(state, { from, to }); changed(true); },
+    onClose: () => { if (!$('sidebar').matches(':hover')) peek(false); },
+  });
+  $('periodNow').onclick = () => pickRange($('periodNow'));
+  $('customBtn').onclick = () => pickRange($('periodNow'));
   $('displayOpts').open = localStorage.getItem('entsoe-display-open') === '1';
   $('displayOpts').ontoggle = () => localStorage.setItem('entsoe-display-open', $('displayOpts').open ? '1' : '');
   $('example').onchange = () => {
@@ -305,8 +314,6 @@ function initHelp(root = document) {
 
 function syncSidebar() {
   $('zone').value = state.zone;
-  $('from').value = state.from;
-  $('to').value = state.to;
   $('tz').value = state.tz;
   for (const id of ['res', 'unit']) $(id).querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.v === state[id]));
   let anyPreset = false;
@@ -391,6 +398,7 @@ export async function loadExplorer(explicit) {
     return;
   }
   const btn = $('loadBtn');
+  document.body.classList.add('data-loading');
   btn.disabled = true; btn.textContent = refresh ? '↻ Updating…' : '↻ Loading…';
   app.loader.refresh = refresh;
   $('loadState').textContent = `Loading ${areaName(state.zone)}…`;
@@ -428,6 +436,7 @@ export async function loadExplorer(explicit) {
   } finally {
     app.loader.refresh = false;
     if (seq === loadSeq) {
+      document.body.classList.remove('data-loading');
       btn.disabled = false; btn.textContent = '↻ Update';
       setTimeout(() => { $('progress').hidden = true; }, 400);
     }
@@ -473,14 +482,15 @@ function renderExplorer() {
   const lastIdx = built.map(x => !!x.b).lastIndexOf(true);
   const empty = built.filter(x => !x.b).map(x => x.p);
   const compact = isCompact();
+  const side = document.body.classList.contains('charts-side');
   built.forEach(({ p, b }, i) => {
     if (!b) return;
     const box = el(`<div class="chartbox" style="--panel:${p.color}"><h4><span class="ttl">${p.title}</span><span class="help" data-help="${esc(p.help)}">?</span><span class="sub">${esc(b.sub)}</span><span class="when">${esc(periodTxt)}</span><span class="tools"><button data-a="csv" title="Download this panel as CSV">CSV</button><button data-a="png" title="Save as image">PNG</button></span></h4><div class="chart"></div></div>`);
     host.appendChild(box);
     const chartEl = box.querySelector('.chart');
     const extra = compact ? 40 : 0;
-    chartEl.style.height = `${(p.id === 'gen' ? 340 : 260) + extra}px`;
-    if (i === lastIdx) { chartEl.style.height = `${(p.id === 'gen' ? 380 : 300) + extra}px`; b.option = buildPanel(p.id, R, frame, { ...opts, slider: true }).option; }
+    chartEl.style.height = side ? `${p.id === 'gen' ? 300 : 250}px` : `${(p.id === 'gen' ? 340 : 260) + extra}px`;
+    if (i === lastIdx && !side) { chartEl.style.height = `${(p.id === 'gen' ? 380 : 300) + extra}px`; b.option = buildPanel(p.id, R, frame, { ...opts, slider: true }).option; }
     const chart = echarts.init(chartEl, null, { renderer: 'canvas' });
     chart.group = 'explorer';
     chart.setOption(b.option);
@@ -510,6 +520,13 @@ function renderExplorer() {
     host.appendChild(n);
   }
   initHelp(host);
+  // the new figures rise in, one after another
+  {
+    const items = [...$('hero').children, ...document.querySelectorAll('#mapBox .hud-card, #mapBox .strip-card'), ...host.querySelectorAll('.chartbox')];
+    items.forEach((n, k) => n.style.setProperty('--i', Math.min(k, 10)));
+    document.body.classList.remove('fresh'); void document.body.offsetWidth; document.body.classList.add('fresh');
+    clearTimeout(renderExplorer.t); renderExplorer.t = setTimeout(() => document.body.classList.remove('fresh'), 1000);
+  }
   echarts.connect('explorer');
   setupPinning(R);
   // the map follows the hour under the pointer in any chart
@@ -736,10 +753,14 @@ function initTabs() {
 
 // Re-render when crossing the narrow-screen breakpoint (legend moves under the charts).
 let wasCompact = isCompact();
+let rzTimer = 0;
 window.addEventListener('resize', () => {
-  const now = isCompact();
-  if (now !== wasCompact) { wasCompact = now; renderCurrent(); return; }
-  app.charts.forEach(c => c.resize()); views.resize(); markMapHour();
+  clearTimeout(rzTimer); // charts redraw once the size settles, not on every step of a drag
+  rzTimer = setTimeout(() => {
+    const now = isCompact();
+    if (now !== wasCompact) { wasCompact = now; renderCurrent(); return; }
+    app.charts.forEach(c => c.resize()); views.resize(); markMapHour();
+  }, 90);
 });
 
 function initThemeToggle() {

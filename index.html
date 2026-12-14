@@ -50,7 +50,7 @@
         <label>Period</label>
         <div class="period-nav">
           <button class="mini" data-shift="-1" title="Previous period (same length)" aria-label="Previous period">◀</button>
-          <div class="period-now"><b id="periodTxt"></b><span class="period-len" id="periodLen"></span></div>
+          <button type="button" class="period-now" id="periodNow" title="Choose the first and last day on a calendar" aria-haspopup="dialog" aria-expanded="false"><b id="periodTxt"></b><span class="period-len" id="periodLen"></span></button>
           <button class="mini" data-shift="1" title="Next period (same length)" aria-label="Next period">▶</button>
         </div>
         <div class="presets" id="preset" role="group" aria-label="Quick period">
@@ -61,11 +61,7 @@
           <button data-preset="ytd">This year</button>
           <button data-preset="lastYear">Last year</button>
           <button data-preset="12m">Last 12 months</button>
-          <button id="customBtn" aria-expanded="false" aria-controls="customDates">Custom…</button>
-        </div>
-        <div class="custom-dates" id="customDates" hidden>
-          <label for="from">From</label><input type="date" id="from">
-          <label for="to">To</label><input type="date" id="to">
+          <button id="customBtn" aria-haspopup="dialog" aria-expanded="false">Custom…</button>
         </div>
         <select id="example" aria-label="Notable moments">
           <option value="">Notable moments…</option>
@@ -109,10 +105,6 @@
       <section class="view active" id="view-explorer">
         <div class="hero" id="hero" hidden></div>
         <div class="mapbox" id="mapBox" hidden>
-          <div class="map-head">
-            <h4><span class="ttl">Map</span><span class="help" data-help="The zone's production by source (same colours as the Generation mix chart), as a grid of blocks, and its cross-border flows (same colours as the Cross-border chart). Arrows point where power flows. Period (default) shows the totals of the selected period: energy summed, prices averaged. Hour shows one hour at a time and follows your pointer in the charts below; ▶ plays through the period. Countries are coloured by the indicator picked at the top right (average price, renewable share or net imports; grey = no data). Hover a country for its value; click a neighbour to open it.">?</span><span class="sub">totals for the selected period</span></h4>
-            <div class="map-ctrl"><div class="map-mode" role="group" aria-label="What the map shows"><button type="button" data-mode="period" title="Totals for the whole selected period">Period</button><button type="button" data-mode="hour" title="One hour at a time, following the charts">Hour</button></div><span class="map-time"></span><button class="map-play" aria-label="Play through the period"><span class="i-play">▶</span><span class="i-pause">❚❚</span></button></div>
-          </div>
           <div class="map-stage"><div class="map-canvas"></div><div class="map-labels"></div><div class="map-legend"></div><div class="map-choro" hidden><div class="mc-tabs" role="group" aria-label="Colour the map by"><button data-m="price">Price</button><button data-m="renew">Renewables</button><button data-m="net">Net imports</button></div><div class="mc-title"></div><div class="mc-scale"><span class="mc-lo"></span><i class="mc-bar"></i><span class="mc-hi"></span></div><div class="mc-note"></div></div><div class="map-side"><div class="map-hud"></div></div><a class="map-attrib" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">Borders © OpenStreetMap contributors</a></div>
           <div class="strip-card"><div class="map-strip"></div></div>
         </div>
