@@ -15,7 +15,7 @@ imbalance prices, with hourly detail across days, weeks or months.
   (Ctrl + wheel also zooms, the slider under the last panel pans).
 - **Units and resolution**: 15 min, hour, day, week, month; MW / GW (average power) or MWh / GWh / TWh
   (energy per interval). Times in the zone's local time, CET/CEST or UTC (DST days handled: 23/25-hour days).
-- **3D map** (night-globe style: dark land with city lights, thin borders, an atmospheric haze at the horizon): above the charts, the zone's production by source
+- **3D map** (night-globe style: dark land, thin borders, an atmospheric haze at the horizon): above the charts, the zone's production by source
   as a grid of 100 blocks (one block = 1 % of the period's peak, Generation mix colours), and animated fly lines for the flows with each neighbour (Cross-border
   colours), with flags. Glass panels over the map show, for the same hour, production by source (renewable vs
   fossil), production vs consumption with price and net imports, and the exchanges with neighbours.
