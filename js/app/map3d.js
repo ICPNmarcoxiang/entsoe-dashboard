@@ -229,19 +229,21 @@ export class PowerMap {
       e.preventDefault();
       const r = cv.getBoundingClientRect();
       const nx = ((e.clientX - r.left) / r.width) * 2 - 1; const ny = 1 - ((e.clientY - r.top) / r.height) * 2;
-      const h = this.camera.top; const w = h * this.aspect;
-      const wx = this.camera.position.x + nx * w; const wy = this.camera.position.y + ny * h;
+      // zoom round the pointer, from where the glide is heading (several notches add up smoothly)
+      const base = this.camTo ?? { x: this.camera.position.x, y: this.camera.position.y, h: this.camera.top };
+      const wx = base.x + nx * base.h * this.aspect; const wy = base.y + ny * base.h;
       const step = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
-      const h2 = Math.min(70, Math.max((this.frameH || 6) / 2.5, h * Math.exp(step * 0.0015))); // lines and markers are drawn for the zone's scale: not too close
+      const h2 = Math.min(70, Math.max((this.frameH || 6) / 2.5, base.h * Math.exp(step * 0.0015))); // lines and markers are drawn for the zone's scale: not too close
       this.fly = null;
-      this.applyCam({ x: wx - nx * h2 * this.aspect, y: wy - ny * h2, h: h2 });
+      this.camTo = { x: wx - nx * h2 * this.aspect, y: wy - ny * h2, h: h2 };
+      if (this.reduceMotion) { this.applyCam(this.camTo); this.camTo = null; }
       this.setUserView(true);
     }, { passive: false });
     cv.addEventListener('dblclick', () => { if (this.view) { this.setUserView(false); this.frameView(); } });
     cv.addEventListener('pointermove', e => {
       if (drag && e.buttons & 1) {
         const dx = e.clientX - drag.x; const dy = e.clientY - drag.y;
-        if (!drag.moved && Math.hypot(dx, dy) > 4) { drag.moved = true; cv.setPointerCapture?.(e.pointerId); cv.style.cursor = 'grabbing'; this.setHover(null); this.fly = null; }
+        if (!drag.moved && Math.hypot(dx, dy) > 4) { drag.moved = true; this.camTo = null; drag.cx = this.camera.position.x; drag.cy = this.camera.position.y; drag.x = e.clientX; drag.y = e.clientY; cv.setPointerCapture?.(e.pointerId); cv.style.cursor = 'grabbing'; this.setHover(null); this.fly = null; }
         if (drag.moved) {
           const h = this.camera.top; const r = cv.getBoundingClientRect();
           this.applyCam({ x: drag.cx - (dx / r.width) * 2 * h * this.aspect, y: drag.cy + (dy / r.height) * 2 * h, h });
@@ -534,6 +536,17 @@ export class PowerMap {
     this.camera.position.set(x, y, 100);
     this.camera.lookAt(x, y, 0);
     this.camera.updateProjectionMatrix();
+  }
+  /** Wheel zoom glides to its target view. */
+  tickCam(dt) {
+    const T = this.camTo; if (!T) return;
+    if (this.fly) { this.camTo = null; return; }
+    const k = 1 - Math.exp(-dt * 14);
+    const c = this.camera; const h = c.top;
+    const nh = h + (T.h - h) * k;
+    this.applyCam({ x: c.position.x + (T.x - c.position.x) * k, y: c.position.y + (T.y - c.position.y) * k, h: nh });
+    if (Math.abs(T.h - nh) < T.h * 0.002 && Math.hypot(T.x - c.position.x, T.y - c.position.y) < T.h * 0.002) { this.applyCam(T); this.camTo = null; }
+    this.dirty = true;
   }
   tickFly() {
     const F = this.fly; if (!F) return;
@@ -1078,7 +1091,7 @@ export class PowerMap {
     if (this.pendingT !== undefined) this.applyTime();
     // ambient animation at ~30 fps; nothing when motion is reduced
     const now = performance.now();
-    const moving = !this.reduceMotion && (this.fly || this.hoverKey || now < (this.busyUntil || 0) || (this.arcs ?? []).some(A => A.live));
+    const moving = !this.reduceMotion && (this.fly || this.camTo || this.labelsMoving || this.hoverKey || now < (this.busyUntil || 0) || (this.arcs ?? []).some(A => A.live));
     if (!this.dirty && (!moving || now - (this.lastRender || 0) < 40)) return;
     this.lastRender = now;
     this.dirty = false;
@@ -1104,6 +1117,7 @@ export class PowerMap {
       h.halo.material.opacity = 0.3;
     }
     this.tickFly();
+    this.tickCam(dt);
     this.tickHover(t);
     this.tickChoro(t, dt);
     for (const r of this.pulses ?? []) r.visible = false;
@@ -1114,6 +1128,9 @@ export class PowerMap {
   // Labels follow their 3D anchor; the ones that would overlap are nudged apart (zone label first).
   placeLabels() {
     const w = this.canvasBox.clientWidth; const h = this.canvasBox.clientHeight;
+    const now = performance.now(); const dt = Math.min(0.1, (now - (this.lastPlace || now)) / 1000); this.lastPlace = now;
+    const ease = this.reduceMotion ? 1 : 1 - Math.exp(-dt * 9);
+    let moving = false;
     const v = new THREE.Vector3();
     const placed = [];
     // the glass panels over the map are obstacles too
@@ -1131,7 +1148,7 @@ export class PowerMap {
       v.copy(L.pos).project(this.camera);
       const off = v.z > 1 || v.x < -1.1 || v.x > 1.1 || v.y < -1.1 || v.y > 1.1;
       L.el.style.display = off ? 'none' : '';
-      if (off) continue;
+      if (off) { L.ox = undefined; continue; }
       if (!L.size?.[0]) L.size = [L.el.offsetWidth, L.el.offsetHeight];
       const [lw, lh] = L.size;
       const ax = ((v.x + 1) / 2) * w; const ay = ((1 - v.y) / 2) * h;
@@ -1150,8 +1167,15 @@ export class PowerMap {
       r.x = Math.min(Math.max(r.x, 4), w - r.w - 4); // stay inside the frame
       r.y = Math.min(Math.max(r.y, 4), h - r.h - 4);
       placed.push(r);
-      L.el.style.transform = `translate(${r.x.toFixed(1)}px, ${r.y.toFixed(1)}px)`;
+      // the free spot can change from one frame to the next while the map moves: glide to it instead of jumping
+      const tx = r.x - ax; const ty = r.y - ay;
+      if (L.ox === undefined) { L.ox = tx; L.oy = ty; }
+      else { L.ox += (tx - L.ox) * ease; L.oy += (ty - L.oy) * ease; }
+      if (Math.abs(tx - L.ox) > 0.5 || Math.abs(ty - L.oy) > 0.5) moving = true;
+      const x = Math.min(Math.max(ax + L.ox, 4), w - lw - 4); const y = Math.min(Math.max(ay + L.oy, 4), h - lh - 4);
+      L.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
     }
+    this.labelsMoving = moving;
   }
 
   disposeWorld() {
