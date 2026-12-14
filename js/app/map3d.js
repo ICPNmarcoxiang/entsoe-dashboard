@@ -189,7 +189,7 @@ export class PowerMap {
     const canvasBox = this.host.querySelector('.map-canvas');
     this.canvasBox = canvasBox;
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     renderer.shadowMap.enabled = false; // flat map seen from above: no shadows to cast
     canvasBox.appendChild(renderer.domElement);
     this.renderer = renderer;
@@ -465,7 +465,7 @@ export class PowerMap {
     const w = this.canvasBox.clientWidth; const h = this.canvasBox.clientHeight;
     if (!w || !h) return;
     this.renderer.setSize(w, h, false);
-    this.composer.setPixelRatio(Math.min(this.renderer.getPixelRatio(), 1.25)); // bloom is costly at full retina
+    this.composer.setPixelRatio(1); // bloom is costly: one pass per CSS pixel is plenty for a soft glow
     this.dirty = true;
     this.composer.setSize(w, h);
     this.aspect = w / h;
@@ -1011,7 +1011,7 @@ export class PowerMap {
     if (this.pendingT !== undefined) this.applyTime();
     // ambient animation at ~30 fps; nothing when motion is reduced
     const now = performance.now();
-    if (this.reduceMotion ? !this.dirty : (!this.dirty && now - (this.lastRender || 0) < 32)) return;
+    if (this.reduceMotion ? !this.dirty : (!this.dirty && now - (this.lastRender || 0) < 40)) return;
     this.lastRender = now;
     this.dirty = false;
     const dt = Math.min(this.clock.getDelta(), 0.1);

@@ -881,3 +881,7 @@ img.flag { width: 16px; height: 12px; border-radius: 2px; object-fit: cover; fle
 .sidebar section:has(.dd.open), .sidebar details:has(.dd.open) { z-index: 5; }
 .dd-pop[hidden] { display: none !important; }
 .dd-search input, .dd-search input:focus, .sidebar .dd-search input:focus { width: auto; padding: 3px 0; border: 0 !important; background: none !important; box-shadow: none !important; }
+/* performance: no frosted glass over the animated map (the browser would re-blur it every frame) */
+.map-stage .map-label, .map-stage .map-tip, .map-stage .map-legend, .map-stage .map-choro, .map-stage .hud-card,
+body.app-explorer .hud-card { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+.map-stage .map-label:not(.zone), .map-stage .map-tip, .map-stage .map-choro, body.app-explorer .hud-card { background: color-mix(in srgb, var(--surface-1) 94%, transparent); }
