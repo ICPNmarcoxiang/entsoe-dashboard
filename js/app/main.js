@@ -195,9 +195,17 @@ function initSidebar() {
   const wide = matchMedia('(min-width: 901px)');
   const placeHero = () => {
     const hero = $('hero'); const side = document.querySelector('#mapBox .map-side');
+    const strip = document.querySelector('#mapBox .strip-card'); const stage = document.querySelector('#mapBox .map-stage');
     if (!hero || !side) return;
-    if (wide.matches) { if (hero.parentElement !== side) side.prepend(hero); }
-    else if (hero.parentElement === side) $('mapBox').before(hero);
+    if (wide.matches) {
+      // key figures first, then the price over the period (the hour scrubber), then the cards
+      if (hero.parentElement !== side) side.prepend(hero);
+      if (strip && strip.parentElement !== side) hero.after(strip);
+    } else {
+      if (hero.parentElement === side) $('mapBox').before(hero);
+      if (strip && strip.parentElement === side) stage.after(strip);
+    }
+    app.charts?.forEach(c => c.resize());
   };
   placeHero();
   wide.addEventListener('change', placeHero);
@@ -580,6 +588,14 @@ function buildStrip(R, id) {
   opt.grid.top = 18; opt.grid.bottom = 20;
   opt.title = { text: `${col.label} · ${col.unit.replace('EUR', '€')}`, left: opt.grid.left, top: 0, textStyle: { fontSize: 10.5, fontWeight: 500, color: THEME.muted } };
   opt.yAxis.splitNumber = 2; opt.yAxis.scale = true;
+  if (matchMedia('(min-width: 901px)').matches) {
+    // a card in the column on the right of the map: its own small margins, a clear title, two or three round values
+    Object.assign(opt.grid, { left: 40, right: 12, top: 34, bottom: 24, containLabel: false });
+    Object.assign(opt.title, { left: 12, top: 8, textStyle: { fontSize: 12.5, fontWeight: 600, color: THEME.primary ?? THEME.muted } });
+    opt.yAxis.splitNumber = 2; opt.yAxis.scale = false;
+    opt.yAxis.axisLabel = { ...(opt.yAxis.axisLabel ?? {}), fontSize: 10, margin: 6, hideOverlap: true };
+    if (opt.xAxis) opt.xAxis.axisLabel = { ...(opt.xAxis.axisLabel ?? {}), fontSize: 10, hideOverlap: true };
+  }
   opt.yAxis.name = '';
   const color = id.startsWith('price') ? THEME.price : id === 'load' ? THEME.secondary : '#4f8dff';
   const data = Array.from(col.values, (v, i) => [R.t[i], Number.isNaN(v) ? null : v]);

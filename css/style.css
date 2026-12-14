@@ -776,7 +776,10 @@ img.flag { width: 16px; height: 12px; border-radius: 2px; object-fit: cover; fle
   body.app-explorer .map-stage { flex: 1; min-height: 0; height: auto; padding-top: 0; margin-top: 0; }
   body.app-explorer .map-reset { top: 66px; }
   body.app-explorer .map-canvas, body.app-explorer .map-labels, body.app-explorer .map-stage::after { bottom: 0; height: auto; }
-  body.app-explorer .map-strip { flex: none; height: 58px; }
+  /* price over the period: a card in the right column, under the key figures */
+  body.app-explorer .map-side .strip-card { flex: none; border-radius: var(--radius-md); border: 1px solid var(--border); background: color-mix(in srgb, var(--surface-1) 94%, transparent); box-shadow: var(--shadow-1); overflow: hidden; }
+  body.app-explorer .map-side .map-strip { height: 140px; }
+  body.app-explorer .mapbox { padding-bottom: 10px; }
   /* panels: a column on the right of the map */
   body.app-explorer .map-side {
     position: absolute; top: 12px; right: 12px; bottom: 12px; width: clamp(300px, 24vw, 380px); z-index: 3;
