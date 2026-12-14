@@ -203,7 +203,7 @@ function initSidebar() {
       if (hero.parentElement === side) $('mapBox').before(hero);
       if (strip && strip.parentElement === side) stage.after(strip);
     }
-    app.charts?.forEach(c => c.resize());
+    if (app.frame) renderCurrent(); // the charts switch between window rows and the plain page
   };
   placeHero();
   wide.addEventListener('change', placeHero);
@@ -320,8 +320,6 @@ function syncSidebar() {
   document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + state.tab));
   $('sidebar').style.opacity = state.tab === 'settings' ? 0.55 : 1;
   document.body.classList.toggle('app-explorer', state.tab === 'explorer');
-  const shown = PANELS.filter(p => state.panels.has(p.id)).map(p => p.title);
-  $('dockSum').textContent = shown.length ? `${shown.length} shown · ${shown.slice(0, 3).join(', ')}${shown.length > 3 ? '…' : ''}` : 'none selected';
 }
 
 let loadTimer = null;
@@ -443,6 +441,15 @@ export function renderCurrent() {
   else views.render(state.tab);
 }
 
+const wideMq = matchMedia('(min-width: 901px)');
+/** A chart as a slim row of the charts window: the unit is in its title, the time axis only under the last row. */
+function fitRow(o, last) {
+  o.grid = { ...o.grid, top: 8, bottom: last ? 24 : 6, left: 58, right: 156 }; // same margins on every row, so the times line up
+  o.xAxis = { ...o.xAxis, axisLabel: { ...o.xAxis.axisLabel, show: last, fontSize: 10.5 }, axisTick: { ...o.xAxis.axisTick, show: last } };
+  o.yAxis = { ...o.yAxis, name: '', splitNumber: 3, axisLabel: { ...o.yAxis.axisLabel, fontSize: 10 } };
+  if (o.legend && o.legend.show !== false) o.legend = { ...o.legend, top: 2, bottom: 2, itemGap: 3, itemHeight: 8, itemWidth: 10, pageIconSize: 8, textStyle: { ...o.legend.textStyle, fontSize: 10.5, width: 124 } };
+}
+
 function renderExplorer() {
   const host = $('charts');
   app.charts.forEach(c => c.dispose());
@@ -471,14 +478,17 @@ function renderExplorer() {
   const lastIdx = built.map(x => !!x.b).lastIndexOf(true);
   const empty = built.filter(x => !x.b).map(x => x.p);
   const compact = isCompact();
+  const win = wideMq.matches && document.body.classList.contains('app-explorer');
   built.forEach(({ p, b }, i) => {
     if (!b) return;
-    const box = el(`<div class="chartbox" style="--panel:${p.color}"><h4><span class="ttl">${p.title}</span><span class="help" data-help="${esc(p.help)}">?</span><span class="sub">${esc(b.sub)}</span><span class="when">${esc(periodTxt)}</span><span class="tools"><button data-a="csv" title="Download this panel as CSV">CSV</button><button data-a="png" title="Save as image">PNG</button></span></h4><div class="chart"></div></div>`);
+    const box = el(`<div class="chartbox" data-p="${p.id}" style="--panel:${p.color}"><h4><span class="ttl">${p.title}</span><span class="help" data-help="${esc(p.help)}">?</span><span class="sub">${esc(b.sub)}</span><span class="when">${esc(periodTxt)}</span><span class="tools"><button data-a="csv" title="Download this panel as CSV">CSV</button><button data-a="png" title="Save as image">PNG</button></span></h4><div class="chart"></div></div>`);
     host.appendChild(box);
     const chartEl = box.querySelector('.chart');
     const extra = compact ? 40 : 0;
     chartEl.style.height = `${(p.id === 'gen' ? 340 : 260) + extra}px`;
-    if (i === lastIdx) { chartEl.style.height = `${(p.id === 'gen' ? 380 : 300) + extra}px`; b.option = buildPanel(p.id, R, frame, { ...opts, slider: true }).option; }
+    box.classList.toggle('last', i === lastIdx);
+    if (win) fitRow(b.option, i === lastIdx); // the charts window: one shared time axis, under the last chart
+    else if (i === lastIdx) { chartEl.style.height = `${(p.id === 'gen' ? 380 : 300) + extra}px`; b.option = buildPanel(p.id, R, frame, { ...opts, slider: true }).option; }
     const chart = echarts.init(chartEl, null, { renderer: 'canvas' });
     chart.group = 'explorer';
     chart.setOption(b.option);
@@ -492,7 +502,9 @@ function renderExplorer() {
       a.click();
     };
   });
-  $('launchN').textContent = host.childElementCount || '';
+  const nCharts = host.querySelectorAll('.chartbox').length;
+  $('launchN').textContent = nCharts || '';
+  $('dockSum').textContent = `${nCharts} chart${nCharts === 1 ? '' : 's'} · ${periodTxt}`;
   renderMap(frame, R, opts);
   loadChoro(frame, R);
   if (empty.length) {
