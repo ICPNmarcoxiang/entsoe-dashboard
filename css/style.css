@@ -724,13 +724,16 @@ img.flag { width: 16px; height: 12px; border-radius: 2px; object-fit: cover; fle
 .dock-toggle { display: none; }
 .sb-handle { display: none; }
 @media (min-width: 901px) {
-  body:not(.sidebar-pinned) .layout { grid-template-columns: 1fr; }
-  body:not(.sidebar-pinned) .sidebar {
+  /* the panel always floats; pinned, the page makes room for it (both slide, so pin/unpin animate) */
+  .layout { grid-template-columns: 1fr; padding-left: 0; transition: padding-left .28s cubic-bezier(.2, .8, .2, 1); }
+  body.sidebar-pinned .layout { padding-left: var(--sidebar); }
+  body.sidebar-pinned .sidebar { transform: none; box-shadow: none; background: var(--bg); }
+  .sidebar {
     position: fixed; left: 0; top: var(--topbar); z-index: 60; width: var(--sidebar); height: calc(100vh - var(--topbar));
     background: color-mix(in srgb, var(--bg) 94%, transparent); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
     border-right: 1px solid var(--border); box-shadow: 18px 0 50px rgba(0, 0, 0, .35);
-    transform: translateX(-102%); transition: transform .24s cubic-bezier(.2, .8, .2, 1), opacity .2s; }
-  body.sidebar-peek:not(.sidebar-pinned) .sidebar { transform: none; }
+    transform: translateX(-102%); transition: transform .28s cubic-bezier(.2, .8, .2, 1), opacity .2s, box-shadow .28s, background .28s; }
+  body.sidebar-peek:not(.sidebar-suppress) .sidebar { transform: none; }
   body:not(.sidebar-pinned) .sb-handle {
     display: flex; align-items: center; justify-content: center; position: fixed; left: 0; top: var(--topbar); bottom: 0; width: 16px; z-index: 55; cursor: e-resize; }
   body:not(.sidebar-pinned) .sb-handle span {

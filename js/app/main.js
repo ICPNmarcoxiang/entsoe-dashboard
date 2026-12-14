@@ -167,16 +167,19 @@ function initSidebar() {
   };
   setPinned(localStorage.getItem('entsoe-sidebar-pinned') === '1');
   const togglePin = () => {
-    setPinned(!document.body.classList.contains('sidebar-pinned'));
+    const on = !document.body.classList.contains('sidebar-pinned');
+    setPinned(on);
     document.body.classList.remove('sidebar-peek');
-    setTimeout(() => window.dispatchEvent(new Event('resize')), 260); // charts and map take the new width
+    // unpinned: the panel slides away now, even with the pointer still on it (until the pointer leaves)
+    document.body.classList.toggle('sidebar-suppress', !on);
+    setTimeout(() => window.dispatchEvent(new Event('resize')), 300); // charts and map take the new width
   };
   $('sidebarCollapse').onclick = togglePin;
   $('sbPin').onclick = togglePin;
   let peekTimer = 0;
   const peek = on => {
     clearTimeout(peekTimer);
-    if (on) document.body.classList.add('sidebar-peek');
+    if (on) { if (!document.body.classList.contains('sidebar-suppress')) document.body.classList.add('sidebar-peek'); }
     else peekTimer = setTimeout(() => {
       const f = document.activeElement;
       if (($('sidebar').contains(f) && f.matches('select, input')) || ddOpenIn($('sidebar'))) return; // a list or date picker is open
@@ -185,7 +188,7 @@ function initSidebar() {
   };
   $('sbHandle').onmouseenter = () => peek(true);
   $('sidebar').onmouseenter = () => peek(true);
-  $('sidebar').onmouseleave = () => peek(false);
+  $('sidebar').onmouseleave = () => { document.body.classList.remove('sidebar-suppress'); peek(false); };
   $('sidebar').addEventListener('focusin', () => peek(true));
   $('sidebar').addEventListener('change', e => { if (e.target.matches('select')) { e.target.blur(); if (!$('sidebar').matches(':hover')) peek(false); } });
   // the charts sit in a drawer under the map: open and close it (remembered)
