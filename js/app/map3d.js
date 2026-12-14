@@ -9,6 +9,7 @@ import { fmtNum, esc } from './format.js';
 import { THEME } from './theme.js';
 import { renderHud } from './maphud.js';
 import { flagImg } from './flags.js';
+import { VIZ_MODES, buildZoneViz } from './zoneviz.js';
 
 // Bidding zones made of several shapes in geo/zones.geojson.
 const COMPOSITE = {
@@ -117,6 +118,9 @@ export class PowerMap {
     this.ready = this.init();
     this.i = 0;
     this.playing = false;
+    let saved = null;
+    try { saved = localStorage.getItem('mapViz'); } catch { /* private mode */ }
+    this.mode = VIZ_MODES.some(m => m.id === saved) ? saved : 'tower';
   }
 
   async init() {
@@ -183,6 +187,12 @@ export class PowerMap {
     });
 
     this.host.querySelector('.map-play').onclick = () => this.togglePlay();
+    const vb = this.host.querySelector('.map-viz');
+    if (vb) {
+      vb.innerHTML = VIZ_MODES.map(m => `<button type="button" data-viz="${m.id}" title="${esc(m.hint)}">${esc(m.label)}</button>`).join('');
+      vb.onclick = e => { const b = e.target.closest('button[data-viz]'); if (b) this.setViz(b.dataset.viz); };
+      this.syncVizButtons();
+    }
 
     new ResizeObserver(() => this.resize()).observe(canvasBox);
     this.visible = true;
@@ -312,55 +322,19 @@ export class PowerMap {
       opacity: night ? 0.95 : 0.9, depthWrite: false, blending: glow, alphaTest: 0.02,
     })));
 
-    // the zone: a cluster of slim light columns, one per fuel group (colours of the Generation mix panel):
-    // translucent, dark at the foot and bright at the top, glowing edges and a hot cap, a pool of light below
+    // the zone's production: one of several looks (tower, ring, grid, swarm), picked in the map header
     this.layers = this.stackLayers(R, opts);
-    const bw = u * 1.0; const gap = u * 0.55;
-    const x0 = zc[0] - ((this.layers.length - 1) * (bw + gap)) / 2;
-    const boxGeom = new THREE.BoxGeometry(1, 1, 1).translate(0, 0, 0.5);
-    const poolGeom = new THREE.CircleGeometry(1, 32);
-    const whiteC = new THREE.Color(0xffffff);
-    this.layerMeshes = this.layers.map((L, k) => {
-      const base = new THREE.Color(L.color);
-      const mat = new THREE.ShaderMaterial({
-        uniforms: { uColor: { value: base }, uTop: { value: base.clone() }, uCap: { value: base.clone().lerp(whiteC, night ? 0.3 : 0.15) }, uNight: { value: night ? 1 : 0 } },
-        vertexShader: `varying vec3 vP; varying vec3 vN;
-          void main() { vP = position; vN = normal; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-        fragmentShader: `uniform vec3 uColor; uniform vec3 uTop; uniform vec3 uCap; uniform float uNight; varying vec3 vP; varying vec3 vN;
-          void main() {
-            float h = clamp(vP.z, 0.0, 1.0);
-            float across = abs(vN.x) > 0.5 ? abs(vP.y) : abs(vP.x); // position across the face, not along its normal
-            float edge = smoothstep(0.4, 0.5, across);
-            vec3 c = mix(uColor * (uNight > 0.5 ? 0.3 : 0.65), uTop, pow(h, 0.9));
-            float a = mix(0.9, 1.0, h);
-            c = mix(c, uCap, edge * h * (uNight > 0.5 ? 0.5 : 0.2));
-            a = min(1.0, a + edge * 0.35);
-            if (vN.z > 0.5) { c = uCap; a = 1.0; }
-            gl_FragColor = vec4(c, a);
-            #include <colorspace_fragment>
-          }`,
-        transparent: true, depthWrite: false, side: THREE.FrontSide,
-      });
-      const bar = new THREE.Mesh(boxGeom, mat);
-      bar.userData.key = this.area;
-      bar.position.set(x0 + k * (bw + gap), zc[1], BASE_H);
-      bar.scale.set(bw, bw, 0.0001);
-      bar.renderOrder = 2;
-      // pool of light under the column
-      const pool = new THREE.Mesh(poolGeom, new THREE.MeshBasicMaterial({ color: base, transparent: true, opacity: night ? 0.28 : 0.2, blending: glow, depthWrite: false }));
-      pool.position.set(bar.position.x, bar.position.y, BASE_H + 0.012);
-      pool.scale.setScalar(bw * 1.15);
-      bar.userData.cap = pool; // shown/hidden with the column
-      this.world.add(bar, pool);
-      this.pickables.push(bar);
-      return bar;
-    });
+    this.vizCtx = {
+      layers: this.layers, u, zc, M, night, glow, BASE_H, stackH: this.stackH, stackMax: this.stackMax, key: this.area,
+      fovT: Math.tan((this.camera.fov * Math.PI) / 360), lite: this.lite,
+      scale: () => this.renderer.domElement.height / 2,
+    };
+    this.buildViz();
     if (!this.layers.length) {
       const m = new THREE.Mesh(new THREE.CylinderGeometry(u * 0.5, u * 0.5, 1, 24).rotateX(Math.PI / 2).translate(0, 0, 0.5), new THREE.MeshStandardMaterial({ color: M.plate, emissive: M.plate, emissiveIntensity: 0.4, transparent: true, opacity: 0.6 }));
       m.position.set(zc[0], zc[1], BASE_H); m.scale.z = 1;
       this.world.add(m);
     }
-
     // radar pulse around the zone
     const ringGeom = new THREE.RingGeometry(0.94, 1, 96);
     this.pulses = [0, 1, 2].map(k => {
@@ -446,6 +420,56 @@ export class PowerMap {
     this.setIndex(this.lastIndex, true);
   }
 
+  // (re)build the zone visual in the current mode; called by update() and when the mode changes
+  buildViz() {
+    const c = this.vizCtx;
+    if (!c) return;
+    this.viz?.dispose();
+    if (this.vizGroup) { this.vizGroup.traverse(o => { o.geometry?.dispose(); o.material?.dispose?.(); }); this.vizGroup.removeFromParent(); }
+    this.pickables = (this.pickables ?? []).filter(o => !o.userData.viz);
+    this.vizGroup = new THREE.Group();
+    this.world.add(this.vizGroup);
+    if (!c.layers.length) { this.viz = null; this.dial = null; return; }
+    const { M, night, glow, zc } = c;
+    this.viz = buildZoneViz(THREE, this.mode, c);
+    this.world.add(this.viz.group);
+    for (const o of this.viz.pickables) { o.userData.viz = true; this.pickables.push(o); }
+    const R0 = this.viz.baseR;
+    const circle = (rad, n = 96) => {
+      const pts = [];
+      for (let k = 0; k < n; k++) { const a = (k / n) * Math.PI * 2; pts.push(Math.cos(a) * rad, Math.sin(a) * rad, 0); }
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3)); return g;
+    };
+      // base: a slowly turning dial with ticks
+      const ticks = [];
+      for (let k = 0; k < 120; k++) {
+        const a = (k / 120) * Math.PI * 2; const long = k % 10 === 0;
+        const r0 = R0 * 1.08; const r1 = R0 * (long ? 1.24 : 1.15);
+        ticks.push(Math.cos(a) * r0, Math.sin(a) * r0, 0, Math.cos(a) * r1, Math.sin(a) * r1, 0);
+      }
+      const tg = new THREE.BufferGeometry(); tg.setAttribute('position', new THREE.Float32BufferAttribute(ticks, 3));
+      this.dial = new THREE.Group();
+      this.dial.add(new THREE.LineSegments(tg, new THREE.LineBasicMaterial({ color: M.zoneEdge, transparent: true, opacity: night ? 0.7 : 0.55, blending: glow, depthWrite: false })));
+      this.dial.add(new THREE.LineLoop(circle(R0 * 1.3, 128), new THREE.LineBasicMaterial({ color: M.zoneEdge, transparent: true, opacity: night ? 0.45 : 0.4, blending: glow, depthWrite: false })));
+      this.dial.add(new THREE.Mesh(new THREE.CircleGeometry(R0 * 1.05, 64), new THREE.MeshBasicMaterial({ color: M.zoneEdge, transparent: true, opacity: night ? 0.1 : 0.08, blending: glow, depthWrite: false })));
+      this.dial.position.set(zc[0], zc[1], BASE_H + 0.014);
+      this.vizGroup.add(this.dial);
+  }
+
+  setViz(mode) {
+    if (!VIZ_MODES.some(m => m.id === mode) || mode === this.mode) return;
+    this.mode = mode;
+    try { localStorage.setItem('mapViz', mode); } catch { /* private mode */ }
+    this.syncVizButtons();
+    if (!this.vizCtx) return;
+    this.buildViz();
+    this.setIndex(this.i, true);
+  }
+
+  syncVizButtons() {
+    for (const b of this.host.querySelectorAll('.map-viz button')) b.setAttribute('aria-pressed', String(b.dataset.viz === this.mode));
+  }
+
   stackLayers(R, opts) {
     const genIds = Object.keys(R.cols).filter(id => /^gen:B\d\d$/.test(id));
     const groups = new Map();
@@ -461,10 +485,10 @@ export class PowerMap {
     if (layers.length && opts.imports && R.cols[netId]) {
       layers.push({ name: 'Net imports', color: OTHER_COLOR, vals: Float64Array.from(R.cols[netId].values, x => (Number.isNaN(x) || x < 0 ? 0 : x)) });
     }
-    // bars share one scale: the largest single value of the period
+    // the tower's scale: the period's highest total (the cage's 100 % ring)
     let max = 0;
-    for (const L of layers) for (const x of L.vals) if (x > max) max = x;
-    this.barMax = max || 1;
+    for (let i = 0; i < R.t.length; i++) { let sum = 0; for (const L of layers) sum += L.vals[i]; if (sum > max) max = sum; }
+    this.stackMax = max || 1;
     return layers;
   }
 
@@ -610,17 +634,8 @@ export class PowerMap {
     this.i = i;
     this.dirty = true;
     const R = this.R;
-    // stack
-    let z = BASE_H; let total = 0;
-    this.layers.forEach((L, k) => {
-      const h = (L.vals[i] / this.barMax) * this.stackH;
-      const m = this.layerMeshes[k];
-      m.visible = h > 0.001;
-      m.scale.z = Math.max(h, 0.0001);
-      m.userData.cap.visible = m.visible;
-      z = Math.max(z, BASE_H + h); total += L.vals[i];
-    });
-    this.zoneLabel.pos.z = Math.max(z, BASE_H + 1) + 0.5;
+    this.viz?.set(i);
+    this.zoneLabel.pos.z = this.viz?.labelZ ?? BASE_H + 0.8; // fixed per look: steady while the hour changes
 
     // arcs
     for (const A of this.arcs) {
@@ -669,8 +684,10 @@ export class PowerMap {
       net: netCol ? netCol.values[i] : NaN,
       flows: this.arcs.map(A => ({ nb: A.nb, color: A.color, v: A.v, unit: R.cols[A.id]?.unit ?? '' })),
     });
-    this.host.querySelector('.map-legend').innerHTML = this.layers.filter(L => L.vals[i] > 0)
-      .slice().reverse().map(L => `<span><i style="background:${L.color}"></i>${esc(L.name)}</span>`).join('');
+    const items = this.layers.filter(L => L.vals[i] > 0).slice().reverse();
+    this.host.querySelector('.map-legend').innerHTML = items.length
+      ? (this.viz ? `<span class="cap">${esc(this.viz.caption)}</span>` : '') + items.map(L => `<span><i style="background:${L.color}"></i>${esc(L.name)}</span>`).join('')
+      : '';
   }
 
   togglePlay() { if (this.playing) this.stop(); else this.play(); }
@@ -720,6 +737,8 @@ export class PowerMap {
       m.halo.scale.setScalar(this.u * (0.8 + 1.8 * ph));
       m.halo.material.opacity = 0.7 * (1 - ph);
     }
+    this.viz?.tick(t, dt);
+    if (this.dial && !this.reduceMotion) this.dial.rotation.z += dt * 0.12;
     for (const r of this.pulses ?? []) {
       const ph = (t * 0.28 + r.userData.k / 3) % 1;
       r.scale.setScalar(this.u * (2 + 9 * ph));
@@ -786,7 +805,9 @@ export class PowerMap {
     this.arcs = [];
     this.pulses = [];
     this.dust = null;
+    this.dial = null;
+    this.viz = null;
+    this.vizGroup = null;
     this.layers = [];
-    this.layerMeshes = [];
   }
 }
