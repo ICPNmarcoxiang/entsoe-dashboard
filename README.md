@@ -1,4 +1,8 @@
-# ENTSO-E Power Explorer
+# Wattlas
+
+<img src="img/logo.svg" width="72" alt="Wattlas logo">
+
+Europe's electricity, hour by hour: an atlas of prices, generation, demand and cross-border flows from the ENTSO-E Transparency Platform.
 
 A static dashboard (GitHub Pages) for exploring and downloading European electricity data from the
 [ENTSO-E Transparency Platform](https://transparency.entsoe.eu): generation by type, load and forecasts,

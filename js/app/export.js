@@ -93,7 +93,7 @@ export function workbook(XLSX, tables, meta, licence) {
   const cov = facts.flat();
   const avgCov = cov.length ? cov.reduce((s, f) => s + f.coverage, 0) / cov.length : 0;
   const about = [
-    ['ENTSO-E Power Explorer export'],
+    ['Wattlas export (data: ENTSO-E Transparency Platform)'],
     [],
     ['Source', 'ENTSO-E Transparency Platform (transparency.entsoe.eu)'],
     ['Zones', meta.zones.join(', ')],

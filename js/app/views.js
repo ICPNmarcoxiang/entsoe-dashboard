@@ -261,7 +261,7 @@ export function resize() {
   [...cmpCharts, hmChart, statChart].forEach(c => c?.resize());
 }
 
-const NEED_LOAD = () => vempty('load', 'No data loaded yet', 'Pick a zone and a period on the left and press <b>Load data</b>. This tab then works on what the Explorer loaded.', goExplorerBtn);
+const NEED_LOAD = () => vempty('load', 'No data loaded yet', 'Pick a zone and a period on the left: the data loads by itself. This tab then works on what the Explorer loaded.', goExplorerBtn);
 
 function needFrame(outId) {
   if (!app.frame || app.frame.area !== state.zone) {
@@ -476,7 +476,7 @@ function eventsReady() {
   const f = needFrame();
   for (const id of Object.keys(EV_PROMPT)) {
     const host = $(id);
-    if (!f) { host.innerHTML = `<div class="ev-hint">No data loaded yet: pick a zone and period on the left and press <b>Load data</b>.</div>`; host.dataset.state = 'need'; }
+    if (!f) { host.innerHTML = `<div class="ev-hint">No data loaded yet: pick a zone and period on the left (the data loads by itself).</div>`; host.dataset.state = 'need'; }
     else if (!host.innerHTML.trim() || host.dataset.state === 'need') { host.innerHTML = `<div class="ev-hint">${EV_PROMPT[id]}</div>`; host.dataset.state = 'prompt'; }
   }
 }

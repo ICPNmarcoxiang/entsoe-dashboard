@@ -54,6 +54,8 @@ export function displayTz(zone = state.zone) {
   return state.tz === 'zone' ? AREA_BY_KEY[zone]?.tz ?? 'Europe/Brussels' : state.tz;
 }
 
+const areaName = z => AREA_BY_KEY[z]?.label ?? z;
+
 export function rangeUtc(zone = state.zone) {
   const tz = displayTz(zone);
   const [y1, m1, d1] = state.from.split('-').map(Number);
@@ -137,7 +139,7 @@ function readHash() {
 function initSidebar() {
   const zone = $('zone');
   const groups = [...new Set(AREAS.map(a => a.group))];
-  zone.innerHTML = groups.map(g => `<optgroup label="${g}">${AREAS.filter(a => a.group === g).map(a => `<option value="${a.key}">${esc(a.label)} (${a.key.replace('_', '-')})</option>`).join('')}</optgroup>`).join('');
+  zone.innerHTML = groups.map(g => `<optgroup label="${g}">${AREAS.filter(a => a.group === g).map(a => `<option value="${a.key}">${esc(a.label)}</option>`).join('')}</optgroup>`).join('');
   $('example').innerHTML += EXAMPLES.map((e, i) => `<option value="${i}">${esc(e.label)}</option>`).join('');
 
   zone.onchange = () => { state.zone = zone.value; changed(true); };
@@ -172,6 +174,13 @@ function initSidebar() {
     document.body.classList.toggle('sidebar-open', open);
     $('sidebarToggle').setAttribute('aria-expanded', String(open));
   };
+  $('customBtn').onclick = () => {
+    const box = $('customDates'); box.hidden = !box.hidden;
+    $('customBtn').setAttribute('aria-expanded', String(!box.hidden));
+    if (!box.hidden) $('from').focus();
+  };
+  $('displayOpts').open = localStorage.getItem('entsoe-display-open') === '1';
+  $('displayOpts').ontoggle = () => localStorage.setItem('entsoe-display-open', $('displayOpts').open ? '1' : '');
   $('example').onchange = () => {
     const e = EXAMPLES[$('example').value]; $('example').value = '';
     if (!e) return;
@@ -246,9 +255,14 @@ function syncSidebar() {
   $('to').value = state.to;
   $('tz').value = state.tz;
   for (const id of ['res', 'unit']) $(id).querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.v === state[id]));
-  $('preset').querySelectorAll('[data-preset]').forEach(b => { const r = presetRange(b.dataset.preset); b.classList.toggle('active', !!r && r[0] === state.from && r[1] === state.to); });
+  let anyPreset = false;
+  $('preset').querySelectorAll('[data-preset]').forEach(b => { const r = presetRange(b.dataset.preset); const on = !!r && r[0] === state.from && r[1] === state.to; anyPreset ||= on; b.classList.toggle('active', on); });
+  $('customBtn').classList.toggle('active', !anyPreset);
   const days = Math.round((Date.parse(state.to) - Date.parse(state.from)) / DAY) + 1;
   $('periodLen').textContent = `${days} day${days === 1 ? '' : 's'}`;
+  $('periodTxt').textContent = fmtRange(Date.parse(state.from), Date.parse(state.to));
+  const resTxt = { '15min': '15 min', hour: 'Hour', day: 'Day', week: 'Week', month: 'Month' }[state.res] ?? state.res;
+  $('displaySum').textContent = `${resTxt} · ${state.unit} · ${state.tz === 'zone' ? 'local time' : state.tz === 'UTC' ? 'UTC' : 'CET'}`;
   $('sidebarSummary').innerHTML = `<b>${esc(AREA_BY_KEY[state.zone]?.label ?? state.zone)}</b> · ${fmtDay(state.from)} → ${fmtDay(state.to)}`;
   const note = AREA_BY_KEY[state.zone]?.note;
   $('zoneNote').textContent = note || '';
@@ -319,7 +333,8 @@ export async function loadExplorer(explicit) {
     return;
   }
   const btn = $('loadBtn');
-  btn.disabled = true; btn.textContent = 'Loading…';
+  btn.disabled = true; btn.textContent = '↻ Loading…';
+  $('loadState').textContent = `Loading ${areaName(state.zone)}…`;
   $('progress').hidden = false;
   $('progressBar').style.width = '0%';
   const before = { ...app.loader.stats };
@@ -332,7 +347,10 @@ export async function loadExplorer(explicit) {
     clearMessages();
     const st = app.loader.stats;
     const used = ['mem', 'cache', 'snapshot', 'live'].map(k => [k, st[k] - before[k]]).filter(([, n]) => n > 0);
-    $('loadInfo').textContent = `${dsIds.length} dataset(s), ${frame.cols.size} series. Chunks from ${used.map(([k, n]) => `${k === 'mem' ? 'memory' : k}: ${n}`).join(', ') || '–'}.`;
+    const tech = `${dsIds.length} dataset(s), ${frame.cols.size} series. Chunks from ${used.map(([k, n]) => `${k === 'mem' ? 'memory' : k}: ${n}`).join(', ') || '–'}.`;
+    $('loadInfo').textContent = '';
+    $('loadState').innerHTML = `<i class="dot ok"></i>Showing <b>${esc(areaName(state.zone))}</b> · ${frame.cols.size} series`;
+    $('loadState').title = tech;
     if (frame.errors?.length) message('error', `Some data could not be loaded (${frame.errors.length}).`, frame.errors);
     if (frame.missing?.length) message('warn', `<b>Some charts are empty because they need an access key.</b> Without one, only the openly published data (cross-border flows and imbalance) can be shown. Add your ENTSO-E token or the snapshot passphrase in <a href="#" data-goto="settings">Setup</a> to see prices, generation and demand.`, frame.missing);
     const warn = frame.warnings.filter(w => !/no matching data/i.test(w));
@@ -340,15 +358,16 @@ export async function loadExplorer(explicit) {
     const slow = warn.filter(w => !stale.includes(w) && /timed out|did not answer|busy|No answer from the relay|HTTP 5\d\d/i.test(w));
     const other = warn.filter(w => !stale.includes(w) && !slow.includes(w));
     if (stale.length) message('info', `ENTSO-E didn't respond for ${stale.length} part(s) of this period, so older saved data is shown there.`, stale);
-    if (slow.length) message('warn', `${slow.length} request(s) got no answer from ENTSO-E (its servers are slow or overloaded right now). Those series are blank; try <b>Load data</b> again later.`, slow);
+    if (slow.length) message('warn', `${slow.length} request(s) got no answer from ENTSO-E (its servers are slow or overloaded right now). Those series are blank; try <b>↻ Reload</b> (left) again later.`, slow);
     if (other.length) message('info', `${other.length} request(s) returned an error from ENTSO-E (often a border or item with no published data).`, other);
     renderCurrent();
   } catch (e) {
     if (seq !== loadSeq) return;
     message('error', esc(e.message) + (e.status === 401 ? ' Check the token in <b>Setup</b>.' : ''));
+    $('loadState').innerHTML = '<i class="dot bad"></i>Could not load: see the message above';
   } finally {
     if (seq === loadSeq) {
-      btn.disabled = false; btn.textContent = 'Load data';
+      btn.disabled = false; btn.textContent = '↻ Reload';
       setTimeout(() => { $('progress').hidden = true; }, 400);
     }
   }
@@ -373,8 +392,10 @@ function renderExplorer() {
   const frame = app.frame;
   $('explorerEmpty').hidden = !!frame;
   $('hero').hidden = true;
+  $('chartsHead').hidden = true;
   if (!frame) { $('mapBox').hidden = true; return; }
   if (frame.area !== state.zone) { $('explorerEmpty').hidden = false; $('mapBox').hidden = true; return; }
+  $('chartsHead').hidden = false;
   const R = resampleFor(frame);
   renderHero($('hero'), frame, R, displayTz());
   const tzL = displayTz(); const loc = t => t + tzOffset(tzL, t);
@@ -610,13 +631,7 @@ function unpin() {
   showPinNote();
 }
 function showPinNote(label) {
-  let n = document.getElementById('pinNote');
-  if (!n) {
-    n = document.createElement('div');
-    n.id = 'pinNote';
-    n.className = 'hint';
-    $('mapBox').before(n);
-  }
+  const n = $('pinNote'); if (!n) return;
   n.innerHTML = label
     ? `📌 Pinned at <b>${esc(label)}</b>: values shown in every panel. Click any chart to follow the pointer again.`
     : (matchMedia('(pointer: coarse)').matches ? 'Tap a chart to read values and pin that hour in all panels' : 'Hover to read values · click a chart to pin that hour in all panels · drag to zoom');
