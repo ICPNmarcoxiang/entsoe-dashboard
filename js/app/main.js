@@ -8,6 +8,7 @@ import { orderIds, csvWide, defaultCsvStyle } from './export.js';
 import { PowerMap } from './map3d.js';
 import { THEME, initTheme, setTheme } from './theme.js';
 import { flagImg } from './flags.js';
+import { enhanceSelect, ddOpenIn } from './dropdown.js';
 import { Snapshot, loadSettings, makeLoader } from './sources.js';
 import { esc, el, download } from './format.js';
 import * as views from './views.js';
@@ -157,17 +158,47 @@ function initSidebar() {
   document.addEventListener('wheel', e => {
     if (!e.ctrlKey && e.target.closest?.('[_echarts_instance_]')) e.stopPropagation();
   }, { capture: true, passive: true });
-  // desktop: fold the side panel away (remembered)
-  const setCollapsed = on => {
-    document.body.classList.toggle('sidebar-collapsed', on);
-    $('sidebarCollapse').setAttribute('aria-expanded', String(!on));
-    $('sidebarCollapse').title = on ? 'Show the side panel' : 'Hide the side panel';
-    localStorage.setItem('entsoe-sidebar-collapsed', on ? '1' : '');
+  // desktop: the side panel slides in when the pointer reaches the left edge; 📌 keeps it open (remembered)
+  const setPinned = on => {
+    document.body.classList.toggle('sidebar-pinned', on);
+    for (const id of ['sidebarCollapse', 'sbPin']) { $(id).setAttribute('aria-pressed', String(on)); $(id).title = on ? 'Unpin: the panel hides and opens when you point at the left edge' : 'Pin the panel open'; }
+    $('sbPin').querySelector('.sb-pin-t').textContent = on ? 'Pinned' : 'Pin';
+    localStorage.setItem('entsoe-sidebar-pinned', on ? '1' : '');
   };
-  setCollapsed(localStorage.getItem('entsoe-sidebar-collapsed') === '1');
-  $('sidebarCollapse').onclick = () => {
-    setCollapsed(!document.body.classList.contains('sidebar-collapsed'));
-    setTimeout(() => window.dispatchEvent(new Event('resize')), 260); // charts take the new width
+  setPinned(localStorage.getItem('entsoe-sidebar-pinned') === '1');
+  const togglePin = () => {
+    setPinned(!document.body.classList.contains('sidebar-pinned'));
+    document.body.classList.remove('sidebar-peek');
+    setTimeout(() => window.dispatchEvent(new Event('resize')), 260); // charts and map take the new width
+  };
+  $('sidebarCollapse').onclick = togglePin;
+  $('sbPin').onclick = togglePin;
+  let peekTimer = 0;
+  const peek = on => {
+    clearTimeout(peekTimer);
+    if (on) document.body.classList.add('sidebar-peek');
+    else peekTimer = setTimeout(() => {
+      const f = document.activeElement;
+      if (($('sidebar').contains(f) && f.matches('select, input')) || ddOpenIn($('sidebar'))) return; // a list or date picker is open
+      document.body.classList.remove('sidebar-peek');
+    }, 380);
+  };
+  $('sbHandle').onmouseenter = () => peek(true);
+  $('sidebar').onmouseenter = () => peek(true);
+  $('sidebar').onmouseleave = () => peek(false);
+  $('sidebar').addEventListener('focusin', () => peek(true));
+  $('sidebar').addEventListener('change', e => { if (e.target.matches('select')) { e.target.blur(); if (!$('sidebar').matches(':hover')) peek(false); } });
+  // the charts sit in a drawer under the map: open and close it (remembered)
+  const setDock = on => {
+    document.body.classList.toggle('charts-open', on);
+    $('dockToggle').setAttribute('aria-expanded', String(on));
+    $('dockHint').textContent = on ? 'close' : 'open';
+    localStorage.setItem('entsoe-charts-open', on ? '1' : '');
+  };
+  setDock(localStorage.getItem('entsoe-charts-open') === '1');
+  $('dockToggle').onclick = () => {
+    setDock(!document.body.classList.contains('charts-open'));
+    setTimeout(() => window.dispatchEvent(new Event('resize')), 320);
   };
   $('sidebarToggle').onclick = () => {
     const open = !document.body.classList.contains('sidebar-open');
@@ -250,7 +281,6 @@ function initHelp(root = document) {
 
 function syncSidebar() {
   $('zone').value = state.zone;
-  $('zoneFlag').innerHTML = flagImg(state.zone);
   $('from').value = state.from;
   $('to').value = state.to;
   $('tz').value = state.tz;
@@ -269,6 +299,9 @@ function syncSidebar() {
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === state.tab));
   document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + state.tab));
   $('sidebar').style.opacity = state.tab === 'settings' ? 0.55 : 1;
+  document.body.classList.toggle('app-explorer', state.tab === 'explorer');
+  const shown = PANELS.filter(p => state.panels.has(p.id)).map(p => p.title);
+  $('dockSum').textContent = shown.length ? `${shown.length} shown · ${shown.slice(0, 3).join(', ')}${shown.length > 3 ? '…' : ''}` : 'none selected';
 }
 
 let loadTimer = null;
@@ -393,9 +426,11 @@ function renderExplorer() {
   $('explorerEmpty').hidden = !!frame;
   $('hero').hidden = true;
   $('chartsHead').hidden = true;
+  $('chartsDock').hidden = true;
   if (!frame) { $('mapBox').hidden = true; return; }
   if (frame.area !== state.zone) { $('explorerEmpty').hidden = false; $('mapBox').hidden = true; return; }
   $('chartsHead').hidden = false;
+  $('chartsDock').hidden = false;
   const R = resampleFor(frame);
   renderHero($('hero'), frame, R, displayTz());
   const tzL = displayTz(); const loc = t => t + tzOffset(tzL, t);
@@ -695,6 +730,7 @@ async function boot() {
   if (app.settings.passphrase) await app.snapshot.unlock(app.settings.passphrase);
   rebuildLoader();
   views.init();
+  document.querySelectorAll('select').forEach(sel => enhanceSelect(sel, { flags: sel.id === 'zone' }));
   writeHash();
   if (app.loader.client || app.snapshot.manifest) loadExplorer(false);
   else {

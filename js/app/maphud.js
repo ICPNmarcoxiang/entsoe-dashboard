@@ -19,31 +19,6 @@ function qty(v, unit) {
   return `${n}<small>${esc(u)}</small>`;
 }
 
-const arc = (cx, cy, r, a0, a1) => {
-  const p = a => [cx + r * Math.cos(a), cy + r * Math.sin(a)];
-  const [x0, y0] = p(a0); const [x1, y1] = p(a1);
-  return `M${x0.toFixed(1)} ${y0.toFixed(1)} A${r} ${r} 0 ${Math.abs(a1 - a0) > Math.PI ? 1 : 0} 1 ${x1.toFixed(1)} ${y1.toFixed(1)}`;
-};
-
-function gauge(prod, cons) {
-  // left half: production, right half: consumption, both relative to the larger of the two
-  const max = Math.max(prod || 0, cons || 0) || 1;
-  const fp = (prod || 0) / max; const fc = (cons || 0) / max;
-  const cx = 100; const cy = 96; const r = 78; const gap = 0.05;
-  const L0 = Math.PI; const L1 = Math.PI * 1.5 - gap; // left quarter-arc ends just before the top
-  const R0 = Math.PI * 1.5 + gap; const R1 = Math.PI * 2;
-  return `<svg viewBox="0 0 200 104" class="hud-gauge" aria-hidden="true">
-    <defs>
-      <linearGradient id="gProd" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#f5a524" stop-opacity=".35"/><stop offset="1" stop-color="#ffd166"/></linearGradient>
-      <linearGradient id="gCons" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5fe3ff"/><stop offset="1" stop-color="#3d63ff" stop-opacity=".5"/></linearGradient>
-    </defs>
-    <path d="${arc(cx, cy, r, L0, L1)}" class="trk"/><path d="${arc(cx, cy, r, R0, R1)}" class="trk"/>
-    ${fp > 0.003 ? `<path d="${arc(cx, cy, r, L0, L0 + (L1 - L0) * fp)}" stroke="url(#gProd)" class="val"/>` : ''}
-    ${fc > 0.003 ? `<path d="${arc(cx, cy, r, R1 - (R1 - R0) * fc, R1)}" stroke="url(#gCons)" class="val"/>` : ''}
-    <line x1="${cx}" y1="${cy - r - 8}" x2="${cx}" y2="${cy - r + 8}" class="tick"/>
-  </svg>`;
-}
-
 /**
  * @param host  .map-hud element
  * @param d     { period, when (the reference period or hour, shown on every panel), layers:[{name,color,v}], unit, load, loadUnit, price, priceUnit, net, flows:[{nb,color,v,unit}] }
@@ -61,16 +36,20 @@ export function renderHud(host, d) {
   const when = d.when ? `<span class="when">${esc(d.when)}</span>` : '';
   const panels = [];
   if (gen.length) {
+    const oth = Math.max(0, total - ren - fos);
+    const rows = gen.filter(L => L.v > 0).sort((x, y) => y.v - x.v).slice(0, 6);
     panels.push(`<section class="hud-card hud-mix">
       <h5>Production by source${when}</h5>
-      <div class="hud-split">
-        <div class="ren"><span class="lbl">Renewable</span><b>${qty(ren, d.unit)}</b><em>${pct(ren)}%</em></div>
-        <div class="fos"><span class="lbl">Fossil</span><b>${qty(fos, d.unit)}</b><em>${pct(fos)}%</em></div>
+      <div class="hc-big"><b>${qty(total, d.unit)}</b><span>${d.period ? 'produced in the period' : 'produced in this hour'}</span></div>
+      <div class="hc-split" title="Renewable ${pct(ren)}% · fossil ${pct(fos)}% · other ${pct(oth)}%">
+        <i class="ren" style="width:${pct(ren)}%"></i><i class="fos" style="width:${pct(fos)}%"></i><i class="oth" style="width:${pct(oth)}%"></i>
       </div>
-      <div class="hud-bars">${shown.map(L => `
-        <div class="hud-bar" style="--c:${L.color}">
-          <div class="col"><i style="height:${Math.max(6, (L.v / vmax) * 100).toFixed(0)}%"></i></div>
-          <span class="nm">${esc(L.name)}</span><span class="v">${qty(L.v, d.unit)}</span>
+      <div class="hc-split-leg"><span class="ren"><i></i>Renewable <b>${pct(ren)}%</b></span><span class="fos"><i></i>Fossil <b>${pct(fos)}%</b></span>${pct(oth) ? `<span class="oth"><i></i>Other <b>${pct(oth)}%</b></span>` : ''}</div>
+      <div class="hc-rows">${rows.map(L => `
+        <div class="hc-row" style="--c:${L.color}">
+          <span class="nm"><i></i>${esc(L.name)}</span>
+          <span class="tr"><i style="width:${Math.max(1.5, (L.v / vmax) * 100).toFixed(1)}%"></i></span>
+          <span class="pc">${pct(L.v)}%</span><span class="v">${qty(L.v, d.unit)}</span>
         </div>`).join('')}
       </div>
     </section>`);
@@ -78,19 +57,17 @@ export function renderHud(host, d) {
 
   if (total > 0 || d.load > 0) {
     const ratio = d.load > 0 && total > 0 ? total / d.load : null;
+    const m = Math.max(total || 0, d.load || 0) || 1;
     panels.push(`<section class="hud-card hud-balance">
       <h5>Production vs consumption${when}</h5>
-      <div class="hud-gwrap">
-        ${gauge(total, d.load)}
-        <div class="hud-gvals">
-          <div class="p"><b>${qty(total, d.unit)}</b><span>Production</span></div>
-          <div class="c"><b>${qty(d.load, d.loadUnit || d.unit)}</b><span>Consumption</span></div>
-        </div>
-        ${ratio ? `<div class="hud-ratio">${ratio >= 1 ? 'produces' : 'covers'} <b>${Math.round(ratio * 100)}%</b> of its demand</div>` : ''}
+      <div class="hc-bal">
+        <div class="r p"><span>Production</span><span class="tr"><i style="width:${((100 * (total || 0)) / m).toFixed(1)}%"></i></span><b>${qty(total, d.unit)}</b></div>
+        <div class="r c"><span>Consumption</span><span class="tr"><i style="width:${((100 * (d.load || 0)) / m).toFixed(1)}%"></i></span><b>${qty(d.load, d.loadUnit || d.unit)}</b></div>
       </div>
-      <div class="hud-foot">
-        <div><b>${d.price === null || Number.isNaN(d.price) ? '–' : fmtNum(d.price, 0) + `<small>${esc(d.priceUnit)}</small>`}</b><span>${d.period ? 'Average price' : 'Price'}</span></div>
-        <div class="${d.net >= 0 ? 'pos' : 'neg'}"><b>${Number.isNaN(d.net) || d.net === null ? '–' : (d.net >= 0 ? '+' : '−') + qty(Math.abs(d.net), d.unit)}</b><span>${d.net >= 0 ? 'Net imports' : 'Net exports'}</span></div>
+      ${ratio ? `<div class="hc-ratio ${ratio >= 1 ? 'pos' : 'neg'}">Own production ${ratio >= 1 ? 'exceeds' : 'covers'} <b>${Math.round(ratio * 100)}%</b> of demand</div>` : ''}
+      <div class="hc-stats">
+        <div><span>${d.period ? 'Average price' : 'Price'}</span><b>${d.price === null || Number.isNaN(d.price) ? '–' : fmtNum(d.price, 0) + `<small>${esc(d.priceUnit)}</small>`}</b></div>
+        <div class="${d.net >= 0 ? 'pos' : 'neg'}"><span>${d.net >= 0 ? 'Net imports' : 'Net exports'}</span><b>${Number.isNaN(d.net) || d.net === null ? '–' : (d.net >= 0 ? '+' : '−') + qty(Math.abs(d.net), d.unit)}</b></div>
       </div>
     </section>`);
   }

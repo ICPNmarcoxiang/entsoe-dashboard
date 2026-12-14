@@ -477,14 +477,20 @@ export class PowerMap {
     const { center, size } = this.view;
     const h = this.canvasBox.clientHeight || 1;
     const hud = this.host.querySelector('.map-hud');
-    const hudH = hud && getComputedStyle(hud).position === 'absolute' ? hud.getBoundingClientRect().height + 16 : 0;
+    const w = this.canvasBox.clientWidth || 1;
+    const over = hud && getComputedStyle(hud).position === 'absolute' && hud.childElementCount ? hud.getBoundingClientRect() : null;
+    const side = over && over.width < w * 0.6; // panels in a column on the right (wide screens) or along the bottom
+    const hudH = over && !side ? over.height + 16 : 0;
+    const hudW = side ? over.width + 24 : 0;
     const free = Math.max(0.35, 1 - hudH / h); // share of the height not covered by the panels
-    const halfH = Math.max((size.y / 2) / free, (size.x / 2) / this.aspect, 3) * 1.12;
+    const freeW = Math.max(0.4, 1 - hudW / w); // share of the width not covered
+    const halfH = Math.max((size.y / 2) / free, (size.x / 2) / (this.aspect * freeW), 3) * 1.12;
     const halfW = halfH * this.aspect;
     const cy = center.y - halfH * (1 - free); // the zone sits in the middle of the free area
+    const cx = center.x + halfW * (1 - freeW);
     Object.assign(this.camera, { left: -halfW, right: halfW, top: halfH, bottom: -halfH });
-    this.camera.position.set(center.x, cy, 100);
-    this.camera.lookAt(center.x, cy, 0);
+    this.camera.position.set(cx, cy, 100);
+    this.camera.lookAt(cx, cy, 0);
     this.camera.updateProjectionMatrix();
     this.dirty = true;
   }
