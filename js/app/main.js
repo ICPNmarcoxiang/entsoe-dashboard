@@ -2,8 +2,9 @@ import { AREAS, AREA_BY_KEY } from '../core/areas.js';
 import { DATASETS } from '../core/datasets.js';
 import { resample } from '../core/frame.js';
 import { localToUtc, tzOffset, DAY, fmtLocal } from '../core/time.js';
-import { PANELS, buildPanel, setPinned, isCompact } from './charts.js';
+import { PANELS, buildPanel, setPinned, isCompact, baseOption } from './charts.js';
 import { renderHero } from './hero.js';
+import { PowerMap } from './map3d.js';
 import { Snapshot, loadSettings, makeLoader } from './sources.js';
 import { esc, el, download } from './format.js';
 import * as views from './views.js';
@@ -31,6 +32,7 @@ export const app = {
   loader: null,
   frame: null, // currently loaded explorer frame
   charts: [],
+  map: null, // 3D map (three.js), created on first render
 };
 
 export const EXAMPLES = [
@@ -322,8 +324,8 @@ function renderExplorer() {
   const frame = app.frame;
   $('explorerEmpty').hidden = !!frame;
   $('hero').hidden = true;
-  if (!frame) return;
-  if (frame.area !== state.zone) { $('explorerEmpty').hidden = false; return; }
+  if (!frame) { $('mapBox').hidden = true; return; }
+  if (frame.area !== state.zone) { $('explorerEmpty').hidden = false; $('mapBox').hidden = true; return; }
   const R = resampleFor(frame);
   renderHero($('hero'), frame, R, displayTz());
   const opts = { ...state.opts };
@@ -357,6 +359,7 @@ function renderExplorer() {
       a.click();
     };
   });
+  renderMap(frame, R, opts);
   if (empty.length) {
     const why = !app.loader.client && frame.missing?.length
       ? ` These need an access key: add it in <a href="#" data-goto="settings">Setup</a>.`
@@ -368,6 +371,59 @@ function renderExplorer() {
   initHelp(host);
   echarts.connect('explorer');
   setupPinning(R);
+  // the map follows the hour under the pointer in any chart
+  for (const chart of app.charts) {
+    chart.on('updateAxisPointer', e => {
+      const v = e.axesInfo?.find(a => a.axisDim === 'x')?.value;
+      if (v !== undefined && pinnedAt === null) app.map?.setTime(v);
+    });
+  }
+}
+
+// ---- 3D map + its own time strip, aligned with the charts (same grid margins and time axis) ----
+function renderMap(frame, R, opts) {
+  const box = $('mapBox');
+  if (typeof WebGLRenderingContext === 'undefined') { box.hidden = true; return; }
+  if (!app.map) {
+    app.map = new PowerMap(box, {
+      onSelectZone: key => { state.zone = key; changed(true); },
+      onTimeChange: t => showTimeInCharts(t),
+    });
+    app.map.ready.catch(() => { box.hidden = true; app.map = null; });
+  }
+  box.hidden = false;
+  const stripEl = box.querySelector('.map-strip');
+  const priceId = R.cols.price ? 'price' : Object.keys(R.cols).find(id => id.startsWith('price:'));
+  const sid = priceId ?? (R.cols['netflow:total'] ? 'netflow:total' : R.cols.load ? 'load' : null);
+  if (sid) {
+    const b = buildStrip(R, sid);
+    const strip = echarts.init(stripEl, null, { renderer: 'canvas' });
+    strip.group = 'explorer';
+    strip.setOption(b);
+    strip.dispatchAction({ type: 'takeGlobalCursor', key: 'dataZoomSelect', dataZoomSelectActive: true });
+    app.charts.unshift(strip);
+  }
+  app.map.update(frame, R, opts).catch(e => { console.warn('3D map unavailable:', e); box.hidden = true; });
+}
+
+function buildStrip(R, id) {
+  const col = R.cols[id];
+  const opt = baseOption(R, { unit: col.unit, legend: false });
+  opt.grid.top = 14; opt.grid.bottom = 20;
+  opt.yAxis.splitNumber = 2; opt.yAxis.scale = true;
+  opt.yAxis.name = '';
+  const color = id.startsWith('price') ? '#b4471d' : id === 'load' ? '#3d4148' : '#257de0';
+  const data = Array.from(col.values, (v, i) => [R.t[i], Number.isNaN(v) ? null : v]);
+  opt.series = [{ name: col.label, type: 'line', data, showSymbol: false, step: 'end', lineStyle: { width: 1.4, color }, itemStyle: { color }, areaStyle: { color, opacity: 0.08 } }];
+  opt.tooltip.formatter = ps => `${fmtLocal(ps[0].value[0], R.res)} · <b>${col.label}</b> ${ps[0].value[1] === null ? '–' : ps[0].value[1].toFixed(1)} ${col.unit}`;
+  return opt;
+}
+
+// While the map plays, move the cursor of every chart to the same hour.
+function showTimeInCharts(t) {
+  if (pinnedAt !== null || !app.charts.length) return;
+  const x = app.charts[0].convertToPixel({ xAxisIndex: 0 }, t + 1);
+  for (const c of app.charts) c.dispatchAction({ type: 'showTip', x, y: c.getHeight() / 3 });
 }
 
 // ---- click to pin the hour line in all panels; click again in any panel to release ----
@@ -418,6 +474,7 @@ function pin(t, R) {
     setPinLine(c, t);
   }
   showPinned();
+  app.map?.setTime(t);
   showPinNote(fmtLocal(t, R.res));
 }
 function unpin() {
@@ -436,7 +493,7 @@ function showPinNote(label) {
     n = document.createElement('div');
     n.id = 'pinNote';
     n.className = 'hint';
-    $('charts').before(n);
+    $('mapBox').before(n);
   }
   n.innerHTML = label
     ? `📌 Pinned at <b>${esc(label)}</b>: values shown in every panel. Click any chart to follow the pointer again.`

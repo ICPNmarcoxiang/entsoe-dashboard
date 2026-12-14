@@ -7,6 +7,7 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M18 2 6 18h8l-2 12 12-16h-8z' fill='%23257de0'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="css/style.css">
   <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js"></script>
+  <script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }</script>
 </head>
 <body>
   <header class="topbar">
@@ -103,6 +104,14 @@
             <label><input type="checkbox" id="optSched"> Borders: scheduled</label>
             <label><input type="checkbox" id="optFcst" checked> Forecasts</label>
           </div>
+        </div>
+        <div class="mapbox" id="mapBox" hidden>
+          <div class="map-head">
+            <h4><span class="ttl">Map</span><span class="help" data-help="The zone as a 3D column stacked by source (same colours as the Generation mix chart) and its cross-border flows (same colours as the Cross-border chart). Arrows point where power flows. It always shows the hour under your pointer in the charts below. Drag to rotate, scroll to zoom, click a neighbour to open it.">?</span><span class="sub">same hour as the charts below</span></h4>
+            <div class="map-ctrl"><span class="map-time"></span><button class="map-play" aria-label="Play through the period"><span class="i-play">▶</span><span class="i-pause">❚❚</span></button></div>
+          </div>
+          <div class="map-stage"><div class="map-canvas"></div><div class="map-labels"></div><div class="map-legend"></div></div>
+          <div class="map-strip"></div>
         </div>
         <div id="charts" class="charts"></div>
         <div class="empty welcome" id="explorerEmpty">

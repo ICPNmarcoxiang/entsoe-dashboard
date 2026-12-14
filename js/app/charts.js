@@ -161,6 +161,25 @@ function unitOfCols(R, ids) {
   return '';
 }
 
+/**
+ * Borders of the zone, the colour each one gets and whether it is folded into "Other".
+ * Shared by the border panel and the 3D map so a neighbour has the same colour in both.
+ */
+export function borderLayout(R, area, sched) {
+  const pre = sched ? 'netsched:' : 'netflow:';
+  const borderIds = Object.keys(R.cols).filter(id => id.startsWith(pre) && id !== pre + 'total');
+  const vol = id => R.cols[id].values.reduce((s, x) => s + (Number.isNaN(x) ? 0 : Math.abs(x)), 0);
+  const ranked = [...borderIds].sort((a, b) => vol(b) - vol(a));
+  const shown = ranked.length > 8 ? ranked.slice(0, 7) : ranked;
+  const rest = ranked.filter(id => !shown.includes(id));
+  const order = AREA_BY_KEY[area]?.neighbours ?? [];
+  shown.sort((a, b) => order.indexOf(a.slice(pre.length)) - order.indexOf(b.slice(pre.length)));
+  const color = {};
+  shown.forEach((id, k) => { color[id] = PALETTE[k]; });
+  rest.forEach(id => { color[id] = OTHER_COLOR; });
+  return { pre, borderIds, shown, rest, color };
+}
+
 // ---------- panel builders: return {option, ids} or null when no data ----------
 export function buildPanel(panelId, R, frame, opts) {
   const c = id => R.cols[id];
@@ -266,19 +285,12 @@ export function buildPanel(panelId, R, frame, opts) {
     }
 
     case 'border': {
-      const pre = opts.sched ? 'netsched:' : 'netflow:';
-      const borderIds = Object.keys(R.cols).filter(id => id.startsWith(pre) && id !== pre + 'total');
+      // biggest 7 borders by volume individually, the rest folded into "Other"
+      const { pre, borderIds, shown, rest, color } = borderLayout(R, area, opts.sched);
       if (!borderIds.length) return null;
       const unit = unitOfCols(R, borderIds);
       const opt = baseOption(R, { unit, slider: opts.slider });
-      // biggest 7 borders by volume individually, the rest folded into "Other"
-      const vol = id => R.cols[id].values.reduce((s, x) => s + (Number.isNaN(x) ? 0 : Math.abs(x)), 0);
-      const ranked = [...borderIds].sort((a, b) => vol(b) - vol(a));
-      const shown = ranked.length > 8 ? ranked.slice(0, 7) : ranked;
-      const rest = ranked.filter(id => !shown.includes(id));
-      const order = AREA_BY_KEY[area]?.neighbours ?? [];
-      shown.sort((a, b) => order.indexOf(a.slice(pre.length)) - order.indexOf(b.slice(pre.length)));
-      const s = shown.map((id, k) => stackSeries(R, c(id).label, v(id), PALETTE[k], 'b'));
+      const s = shown.map(id => stackSeries(R, c(id).label, v(id), color[id], 'b'));
       if (rest.length) {
         const vals = new Float64Array(R.t.length);
         for (const id of rest) R.cols[id].values.forEach((x, i) => { if (!Number.isNaN(x)) vals[i] += x; });

@@ -15,6 +15,10 @@ imbalance prices, with hourly detail across days, weeks or months.
   (Ctrl + wheel also zooms, the slider under the last panel pans).
 - **Units and resolution**: 15 min, hour, day, week, month; MW / GW (average power) or MWh / GWh / TWh
   (energy per interval). Times in the zone's local time, CET/CEST or UTC (DST days handled: 23/25-hour days).
+- **3D map**: above the charts, the zone as a column stacked by source (Generation mix colours) and animated
+  arcs for the flows with each neighbour (Cross-border colours). It always shows the hour under the pointer in the
+  charts (or the pinned hour), and its time strip uses the same margins as the charts so the cursor lines up.
+  ▶ plays through the period and moves the charts' cursor along. Click a neighbour to open it.
 - **Compare zones**: one metric (price, residual load, wind, renewable share, gas, net imports…) for up to
   8 zones, overlaid or one panel each, with a summary table.
 - **Heatmap**: hour of day × day for any metric.
@@ -112,6 +116,10 @@ sh tests/snapshot_test.sh               # snapshot script end to end, mocked API
 ENTSOE_API_KEY=... node scripts/snapshot.mjs
 python3 -m http.server                  # then open http://localhost:8000
 ```
+
+Zone shapes (`geo/zones.geojson`) are built from [Natural Earth](https://www.naturalearthdata.com) (public domain) by
+`scripts/build_zones.py`; sub-national zones (IT, DK, NO, SE) are approximated by grouping regions. The 3D map uses
+three.js from jsDelivr.
 
 Ideas taken from: entsoe-py (chunking, quirks), python-entsoe (namespaced datasets), entsoe-api-client
 (JS/zip handling), Transparency++ (forecast errors, data quality), Energy-Charts (fuel colours and stack order).

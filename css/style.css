@@ -278,6 +278,55 @@ table.data .sw { display: inline-block; width: 10px; height: 10px; border-radius
 .msg details { margin-top: 4px; font-size: 12px; color: var(--text-secondary); }
 .msg summary { cursor: pointer; }
 
+/* 3D map */
+.mapbox {
+  position: relative; margin-bottom: 12px; background: var(--surface-1); border: 1px solid var(--border);
+  border-radius: var(--radius); box-shadow: var(--shadow-1); padding: 12px 8px 4px 12px; overflow: hidden;
+}
+.map-head { display: flex; align-items: center; gap: 10px; }
+.map-head h4 { margin: 0 0 0 4px; font-size: 14.5px; font-weight: 650; display: flex; align-items: center; gap: 8px; flex: 1; flex-wrap: wrap; }
+.map-head h4 .ttl { display: inline-flex; align-items: center; gap: 8px; }
+.map-head h4 .ttl::before { content: ""; width: 10px; height: 10px; border-radius: 3px; background: linear-gradient(135deg, #e8892b, #257de0); box-shadow: 0 0 0 3px rgba(42, 111, 219, .14); }
+.map-head h4 .sub { font-weight: 400; color: var(--text-muted); font-size: 12px; }
+.map-ctrl { display: flex; align-items: center; gap: 8px; margin-right: 6px; }
+.map-time { font-variant-numeric: tabular-nums; font-weight: 650; font-size: 13px; padding: 4px 10px; border-radius: 999px; background: var(--surface-0); }
+.map-play {
+  display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; border: 0; cursor: pointer;
+  background: linear-gradient(180deg, var(--accent-2), var(--accent)); color: #fff; font-size: 11px; box-shadow: 0 2px 8px rgba(42, 111, 219, .35);
+}
+.map-play .i-pause { display: none; letter-spacing: -2px; font-size: 10px; }
+.mapbox.playing .map-play .i-play { display: none; }
+.mapbox.playing .map-play .i-pause { display: inline; }
+.map-stage {
+  position: relative; height: 430px; margin: 6px -8px 0 -12px;
+  background: radial-gradient(900px 380px at 50% 0%, #f4f8ff 0%, #eaf0f8 55%, #e3eaf4 100%);
+  border-top: 1px solid var(--border); border-bottom: 1px solid var(--border);
+}
+.map-canvas { position: absolute; inset: 0; }
+.map-canvas canvas { display: block; width: 100% !important; height: 100% !important; cursor: grab; touch-action: pan-y; }
+.map-labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.map-label {
+  position: absolute; left: 0; top: 0; white-space: nowrap; font-size: 11.5px; line-height: 1.3;
+  padding: 4px 8px; border-radius: 8px; background: rgba(255, 255, 255, .92); box-shadow: 0 2px 10px rgba(16, 24, 40, .12);
+  display: flex; flex-direction: column; align-items: center; will-change: transform;
+}
+.map-label b { font-weight: 650; }
+.map-label.zone { background: #14294b; color: #fff; padding: 6px 11px; font-size: 12px; box-shadow: 0 6px 18px rgba(11, 22, 38, .3); }
+.map-label.zone .price { color: #ffd34d; font-weight: 700; font-size: 14px; }
+.map-label.zone span { color: #c6d3ec; }
+.map-label.nb { border-left: 3px solid var(--c, #9a9a9a); align-items: flex-start; }
+.map-label.nb span { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.map-label.nb.exp span { color: #b4471d; }
+.map-label.muted { opacity: .7; padding: 2px 6px; font-size: 10.5px; border-left: 0; }
+.map-legend {
+  position: absolute; left: 12px; bottom: 10px; display: flex; flex-direction: column; gap: 3px; font-size: 11px;
+  background: rgba(255, 255, 255, .85); padding: 7px 10px; border-radius: 10px; backdrop-filter: blur(4px); pointer-events: none;
+}
+.map-legend:empty { display: none; }
+.map-legend span { display: flex; align-items: center; gap: 6px; }
+.map-legend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+.map-strip { width: 100%; height: 74px; }
+
 /* mobile toggle for the sidebar (hidden on wide screens) */
 .sidebar-toggle { display: none; }
 
@@ -314,6 +363,12 @@ table.data .sw { display: inline-block; width: 10px; height: 10px; border-radius
   .chartbox { padding: 10px 4px 4px 8px; }
   .chartbox h4 .sub { flex-basis: 100%; margin-left: 18px; }
   .help::after { width: 230px; }
+  .map-stage { height: 320px; margin-left: -8px; margin-right: -4px; }
+  .map-head h4 .sub { display: none; }
+  .map-label { font-size: 10.5px; padding: 3px 6px; }
+  .map-label.zone { font-size: 11px; padding: 4px 8px; }
+  .map-label.zone .price { font-size: 12.5px; }
+  .map-legend { display: none; }
   .empty.welcome { padding: 32px 18px; }
   .welcome h2 { font-size: 19px; }
 }
