@@ -275,7 +275,7 @@ export class PowerMap {
     this.layers = this.stackLayers(R, opts);
     this.vizCtx = {
       layers: this.layers, u, zc, M, night, glow, BASE_H, stackH: this.stackH, stackMax: this.stackMax, key: this.area,
-      fovT: Math.tan((this.camera.fov * Math.PI) / 360), lite: this.lite, reduceMotion: this.reduceMotion,
+      fovT, lite: this.lite, reduceMotion: this.reduceMotion,
       scale: () => this.renderer.domElement.height / 2,
     };
     this.buildViz();
@@ -367,20 +367,6 @@ export class PowerMap {
     }).filter(Boolean);
     this.maxFlow = Math.max(1e-9, ...this.arcs.flatMap(A => Array.from(A.values, v => (Number.isNaN(v) ? 0 : Math.abs(v)))));
 
-    // floating dust (night only)
-    this.dust = null;
-    if (M.dust) {
-      const n = 420; const pos = new Float32Array(n * 3);
-      for (let k = 0; k < n; k++) {
-        pos[k * 3] = this.viewCenter.x + (Math.random() - 0.5) * this.span * 2.6;
-        pos[k * 3 + 1] = this.viewCenter.y + (Math.random() - 0.5) * this.span * 2;
-        pos[k * 3 + 2] = Math.random() * this.stackH * 1.6;
-      }
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-      this.dust = new THREE.Points(g, new THREE.PointsMaterial({ color: M.dust, size: (u * 0.18) / fovT, map: this.dotTex, transparent: true, opacity: 0.55, blending: glow, depthWrite: false }));
-      this.world.add(this.dust);
-    }
 
     this.buildLabels(neighbourKeys);
     this.lastIndex = this.defaultIndex();
@@ -696,12 +682,6 @@ export class PowerMap {
       r.scale.setScalar(this.u * (2 + 9 * ph));
       r.material.opacity = 0.75 * (1 - ph) ** 1.6;
     }
-    if (this.dust && !this.reduceMotion) {
-      const a = this.dust.geometry.attributes.position;
-      const top = this.stackH * 1.6;
-      for (let k = 0; k < a.count; k++) { const z = a.getZ(k) + dt * 0.12; a.setZ(k, z > top ? 0 : z); }
-      a.needsUpdate = true;
-    }
     if (THEME.map.bloom > 0 && !this.lite) {
       this.bloom.strength = THEME.map.bloom;
       this.composer.render();
@@ -755,7 +735,6 @@ export class PowerMap {
     this.world?.clear();
     this.arcs = [];
     this.pulses = [];
-    this.dust = null;
     this.dial = null;
     this.viz = null;
     this.vizGroup = null;

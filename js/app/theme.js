@@ -13,7 +13,7 @@ const PALETTES = {
     map: {
       bg: 0x030a1c, haze: 0x0f2c5e, glowIn: 0x0b1d48, grid: 0x14285a, land: 0x0a1530, neighbour: 0x0d1b3c, plate: 0x132a63,
       edge: 0x50678f, nbEdge: 0xa9bddd, zoneEdge: 0x6fe3ff,
-      sky: 0xa8b4ff, ground: 0x030a1c, hemi: 0.9, sun: 1.2, emissive: 0.12, bloom: 0.6, dust: 0x9fc0ff,
+      sky: 0xa8b4ff, ground: 0x030a1c, hemi: 0.9, sun: 1.2, emissive: 0.12, bloom: 0.6,
     },
   },
   light: {
@@ -26,7 +26,7 @@ const PALETTES = {
     map: {
       bg: 0xeef1f8, glowIn: 0xffffff, grid: 0xd3dbec, land: 0xe3e8f2, neighbour: 0xd6def0, plate: 0x3d63ff,
       edge: 0xc3cbdb, nbEdge: 0x8fa0d0, zoneEdge: 0x3d63ff,
-      sky: 0xffffff, ground: 0xc9d3e3, hemi: 1.6, sun: 1.6, emissive: 0.08, bloom: 0, dust: null,
+      sky: 0xffffff, ground: 0xc9d3e3, hemi: 1.6, sun: 1.6, emissive: 0.08, bloom: 0,
     },
   },
 };
