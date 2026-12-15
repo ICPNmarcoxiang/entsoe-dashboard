@@ -11,7 +11,7 @@ import { THEME, initTheme, setTheme } from './theme.js';
 import { enhanceSelect, ddOpenIn } from './dropdown.js';
 import { openRangePicker, rangePickerOpen } from './rangepicker.js';
 import { Snapshot, loadSettings, makeLoader } from './sources.js';
-import { esc, el, download } from './format.js';
+import { esc, el, download, fmtNum } from './format.js';
 import * as views from './views.js';
 
 // ---------------- state ----------------
@@ -38,6 +38,9 @@ export const app = {
   frame: null, // currently loaded explorer frame
   charts: [],
   map: null, // 3D map (three.js), created on first render
+  step: 1, // workflow: 1 demand vs supply only, 2 the other charts around the chosen moment, 3 export
+  moment: null, // the hour picked in step 1 (pinned)
+  exportOff: new Set(), // charts left out of the step 3 export
 };
 
 export const EXAMPLES = [
@@ -358,13 +361,14 @@ function changed(needsData) {
 export function neededDatasets() {
   const ds = new Set();
   for (const p of PANELS) if (state.panels.has(p.id)) p.datasets(state.opts).forEach(d => ds.add(d));
+  ds.add('load'); ds.add('gen'); // step 1 of the workflow: demand vs supply
   if (state.tab === 'events' || state.tab === 'stats') ['gen', 'load', 'price', 'cap', 'flows'].forEach(d => ds.add(d));
   return [...ds];
 }
 
 function initPanels() {
   const box = $('panelChips');
-  box.innerHTML = PANELS.map(p => `<button class="chip" data-p="${p.id}">${p.title}</button>`).join('') +
+  box.innerHTML = PANELS.filter(p => p.id !== 'balance').map(p => `<button class="chip" data-p="${p.id}">${p.title}</button>`).join('') +
     '<button class="chip" id="resetZoom" title="Reset zoom">⟲ Reset zoom</button>';
   box.querySelectorAll('[data-p]').forEach(b => {
     b.onclick = () => {
@@ -489,11 +493,14 @@ function renderExplorer() {
   const periodTxt = fmtRange(loc(frame.start), loc(frame.end - 1));
   const opts = { ...state.opts };
   const built = [];
+  document.body.dataset.step = app.step;
   for (const p of PANELS) {
-    if (!state.panels.has(p.id)) continue;
+    // step 1: demand vs supply alone; then it stays on top of the charts chosen with the chips
+    if (p.id === 'balance' || app.step === 1 || !state.panels.has(p.id)) continue;
     const b = buildPanel(p.id, R, frame, opts);
     built.push({ p, b });
   }
+  { const pb = PANELS.find(p => p.id === 'balance'); built.unshift({ p: pb, b: buildPanel('balance', R, frame, opts) }); }
   const lastIdx = built.map(x => !!x.b).lastIndexOf(true);
   const empty = built.filter(x => !x.b).map(x => x.p);
   const compact = isCompact();
@@ -522,6 +529,7 @@ function renderExplorer() {
     };
   });
   app.R = R; app.exportIds = built.flatMap(x => x.b?.ids ?? []);
+  app.panelIds = built.filter(x => x.b).map(x => ({ id: x.p.id, title: x.p.title, ids: x.b.ids }));
   if (win) requestAnimationFrame(() => app.charts.forEach(c => c.resize())); // rows share the height: size each chart once all are in
   zoomInfo();
   app.anomalies?.refresh(); // new data: search again if the panel is open
@@ -545,6 +553,9 @@ function renderExplorer() {
   }
   echarts.connect('explorer');
   setupPinning(R);
+  if (app.moment !== null && R.t.includes(app.moment)) pin(app.moment, R); // the chosen moment stays marked
+  else app.moment = null;
+  updateFlow();
   // the map follows the hour under the pointer in any chart
   for (const chart of app.charts) {
     chart.on('updateAxisPointer', e => {
@@ -693,10 +704,11 @@ function setupPinning(R) {
     zr.on('click', e => {
       if (down && Math.hypot(e.offsetX - down[0], e.offsetY - down[1]) > 4) return; // a drag (zoom), not a click
       if (!chart.containPixel({ gridIndex: 0 }, [e.offsetX, e.offsetY])) return; // legend, title, slider…
-      if (pinnedAt !== null) { unpin(); return; }
       const t = chart.convertFromPixel({ xAxisIndex: 0 }, e.offsetX);
       let i = 0;
       while (i + 1 < R.t.length && R.t[i + 1] <= t) i++;
+      if (app.step === 1) { jumpTo(R.t[i]); return; } // step 1: the moment chosen opens step 2 around it
+      if (pinnedAt !== null) { unpin(); return; }
       pin(R.t[i], R);
     });
   }
@@ -736,6 +748,7 @@ function pin(t, R) {
   app.map?.stop(); // a pinned hour stops playback, so map and charts keep agreeing
   app.map?.setTime(t);
   showPinNote(fmtLocal(t, R.res));
+  app.moment = t; updateFlow();
 }
 function unpin() {
   pinnedAt = null;
@@ -746,6 +759,7 @@ function unpin() {
     c.dispatchAction({ type: 'hideTip' });
   }
   showPinNote();
+  app.moment = null; updateFlow();
 }
 function showPinNote(label) {
   const n = $('pinNote'); if (!n) return;
@@ -771,6 +785,7 @@ function zoomInfo() {
     const [lo, hi, zoomed] = zoomExtent(); const res = app.R.res === 'month' || app.R.res === 'year' ? app.R.res : 'hour';
     $('zoomInfo').innerHTML = zoomed ? `<b>Zoom</b> ${esc(fmtLocal(lo, res))} → ${esc(fmtLocal(hi, res))} <button type="button" class="linkbtn" id="zoomAll">whole period</button>` : 'Whole period · drag on a chart to zoom';
     $('zoomAll')?.addEventListener('click', () => $('resetZoom').click());
+    if (app.step === 3) updateFlow();
   });
 }
 /** Jump to a special moment of the period: every chart zooms on it and the hour is pinned. */
@@ -791,6 +806,7 @@ function findMoment(kind) {
 }
 /** Zoom every chart on time t (about 3 days around it at hourly detail) and pin that hour. */
 function jumpTo(t) {
+  if (app.step === 1) setStep(2); // the moment opens step 2: the other charts around it
   const R = app.R; if (!R || !app.charts.length) return;
   if (!document.body.classList.contains('charts-page') && matchMedia('(min-width: 901px)').matches) document.querySelector('#viewBar [data-view=charts]')?.click();
   const step = (R.t[1] - R.t[0]) || 3600e3;
@@ -805,10 +821,70 @@ function exportRange() {
   const R = app.R; if (!R) return;
   const [lo, hi] = zoomExtent();
   const rows = [...R.t.keys()].filter(i => R.t[i] >= lo && R.t[i] <= hi);
-  const ids = orderIds([...new Set(app.exportIds)].filter(id => R.cols[id]));
+  const ids = orderIds([...new Set((app.panelIds ?? []).filter(p => !app.exportOff.has(p.id)).flatMap(p => p.ids))].filter(id => R.cols[id]));
+  if (!ids.length) { message('info', 'Tick at least one chart to export.'); return; }
   const day = t => new Date(t).toISOString().slice(0, 10);
   const meta = { zones: [state.zone], from: state.from, to: state.to, res: R.res, tz: R.tz };
   download(`${state.zone}_${day(R.t[rows[0]] ?? lo)}_${day(R.t[rows.at(-1)] ?? hi)}_${R.res}.csv`, csvWide([{ zone: state.zone, R, ids }], meta, csvStyle(), rows), 'text/csv;charset=utf-8');
+}
+
+// ---- the workflow: 1 demand vs supply → 2 what else happened at that moment → 3 export ----
+function setStep(n) {
+  if (n === app.step) return;
+  const rerender = (n === 1) !== (app.step === 1); // steps 2 and 3 show the same charts
+  app.step = n;
+  if (rerender) renderExplorer(); else updateFlow();
+}
+const avgOf = a => { let s = 0, k = 0; for (const x of a) if (Number.isFinite(x)) { s += x; k++; } return k ? s / k : NaN; };
+function updateFlow() {
+  const bar = $('flowBar'); if (!bar) return;
+  document.body.dataset.step = app.step;
+  bar.querySelectorAll('[data-step]').forEach(b => { const k = +b.dataset.step; b.setAttribute('aria-current', k === app.step ? 'step' : 'false'); b.classList.toggle('done', k < app.step); });
+  const R = app.R; const msg = $('flowMsg'); const act = $('flowAct');
+  $('flowExport').hidden = app.step !== 3;
+  if (!R) { msg.textContent = ''; act.innerHTML = ''; return; }
+  msg.classList.toggle('facts', app.step === 2);
+  const res = R.res === 'month' || R.res === 'year' ? R.res : 'hour';
+  if (app.step === 1) {
+    msg.innerHTML = '<b>Look for an unusual moment</b>: demand very high, production very low, a large red or green gap. <b>Click it on the chart</b>, or let <i>Find a moment</i> / <i>Anomalies</i> find it for you.';
+    act.innerHTML = app.moment !== null ? `<button type="button" class="primary" data-go="2">See ${esc(fmtLocal(app.moment, res))} in detail →</button>` : '';
+  } else if (app.step === 2) {
+    const i = app.moment === null ? -1 : R.t.indexOf(app.moment);
+    if (i < 0) msg.innerHTML = '<b>Click any chart</b> to pin an hour: every chart then shows its values at that hour.';
+    else {
+      const col = id => R.cols[id]; const val = id => col(id)?.values[i];
+      const facts = [];
+      const L = val('load'); const G = val('gen:total');
+      if (Number.isFinite(L)) facts.push(['Demand', `${fmtNum(L, 0)} ${col('load').unit}`]);
+      if (Number.isFinite(G)) facts.push(['Production', `${fmtNum(G, 0)} ${col('gen:total').unit}`]);
+      if (Number.isFinite(L) && Number.isFinite(G)) facts.push([L >= G ? 'Shortfall' : 'Surplus', `${fmtNum(Math.abs(L - G), 0)} ${col('load').unit}`, L >= G ? 'bad' : 'good']);
+      const P = val('price');
+      if (Number.isFinite(P)) {
+        const avg = avgOf(col('price').values); const d = avg ? (P - avg) / Math.abs(avg) * 100 : NaN;
+        facts.push(['Price', `${fmtNum(P, 0)} ${col('price').unit}`, Number.isFinite(d) && Math.abs(d) >= 15 ? (d > 0 ? 'bad' : 'good') : '', Number.isFinite(d) ? `${d >= 0 ? '+' : '−'}${fmtNum(Math.abs(d), 0)}% vs average of the period` : '']);
+      }
+      const I = val('netflow:total');
+      if (Number.isFinite(I)) facts.push([I >= 0 ? 'Net import' : 'Net export', `${fmtNum(Math.abs(I), 0)} ${col('netflow:total').unit}`]);
+      const V = val('gen:vres');
+      if (Number.isFinite(V) && Number.isFinite(L) && L > 0) facts.push(['Wind + solar', `${fmtNum(V / L * 100, 0)}% of demand`]);
+      msg.innerHTML = `<b class="fm-when">📌 ${esc(fmtLocal(app.moment, res))}</b>` + facts.map(([k, v, cls, tip]) => `<span class="fm-fact ${cls || ''}"${tip ? ` title="${esc(tip)}"` : ''}><em>${esc(k)}</em> ${esc(v)}</span>`).join('');
+    }
+    act.innerHTML = '<button type="button" data-go="1">← Other moment</button><button type="button" class="primary" data-go="3">Export →</button>';
+  } else {
+    const [lo, hi, zoomed] = zoomExtent();
+    const n = R.t.filter(t => t >= lo && t <= hi).length;
+    msg.innerHTML = `<b>Export</b> ${esc(fmtLocal(lo, res))} → ${esc(fmtLocal(hi, res))} <span class="fm-n">${n} rows${zoomed ? ' · the range shown' : ' · whole period'}</span>${zoomed ? ' <button type="button" class="linkbtn" data-all>whole period</button>' : ''}`;
+    act.innerHTML = '<button type="button" data-go="2">← Back</button>';
+    $('feSets').innerHTML = (app.panelIds ?? []).map(p => `<label class="fe-set"><input type="checkbox" value="${p.id}"${app.exportOff.has(p.id) ? '' : ' checked'}> ${esc(p.title)}</label>`).join('');
+    $('feSets').querySelectorAll('input').forEach(cb => { cb.onchange = () => { if (cb.checked) app.exportOff.delete(cb.value); else app.exportOff.add(cb.value); }; });
+    msg.querySelector('[data-all]')?.addEventListener('click', () => $('resetZoom').click());
+  }
+  act.querySelectorAll('[data-go]').forEach(b => { b.onclick = () => { const k = +b.dataset.go; if (k === 2 && app.step === 1 && app.moment !== null) jumpTo(app.moment); else setStep(k); }; });
+}
+function initFlow() {
+  document.querySelectorAll('#flowBar [data-step]').forEach(b => {
+    b.onclick = () => { const k = +b.dataset.step; if (k === app.step) return; if (k > 1 && app.step === 1 && app.moment !== null) { jumpTo(app.moment); if (k === 3) setStep(3); } else setStep(k); };
+  });
 }
 
 function panelCsv(title, R, ids) {
@@ -861,6 +937,7 @@ async function boot() {
   readHash();
   initSidebar();
   initPanels();
+  initFlow();
   initTabs();
   initHelp();
   syncSidebar();

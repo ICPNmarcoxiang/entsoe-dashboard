@@ -975,3 +975,43 @@ body.fresh .hero > *, body.fresh .chartbox, body.fresh .hud-card, body.fresh .st
 .an-res tbody tr:hover, .an-res tbody tr:focus-visible { background: var(--surface-2); outline: none; }
 .an-res tbody tr.on { background: var(--accent-soft); }
 @media (max-width: 700px) { .an-form { grid-template-columns: 1fr 1fr; } .an-sub { display: none; } }
+
+/* ---- workflow bar: 1 demand vs supply → 2 what else happened → 3 export ---- */
+.flow-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; padding: 8px 14px; border-bottom: 1px solid var(--border); background: var(--surface-1); }
+.flow-steps { display: flex; align-items: center; gap: 4px; margin: 0; padding: 0; list-style: none; flex: none; }
+.flow-steps li { display: flex; align-items: center; }
+.flow-steps li + li::before { content: ""; width: 18px; height: 1px; background: var(--border); margin-right: 4px; }
+.flow-steps button { display: inline-flex; align-items: center; gap: 7px; padding: 5px 11px 5px 5px; border-radius: 999px; border: 1px solid transparent; background: none; color: var(--text-muted); font: inherit; font-size: 12.5px; font-weight: 500; cursor: pointer; transition: background .15s, color .15s, border-color .15s; }
+.flow-steps button i { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; font-style: normal; font-size: 11.5px; font-weight: 700; background: var(--surface-2, rgba(127,127,127,.14)); border: 1px solid var(--border); color: var(--text-secondary); transition: inherit; }
+.flow-steps button:hover { color: var(--text-primary); background: var(--surface-2, rgba(127,127,127,.1)); }
+.flow-steps button.done i { background: var(--accent-soft); border-color: transparent; color: var(--accent); }
+.flow-steps button[aria-current="step"] { color: var(--text-primary); border-color: var(--accent); background: var(--accent-soft); }
+.flow-steps button[aria-current="step"] i { background: var(--accent); border-color: var(--accent); color: #fff; }
+.flow-msg { flex: 1 1 320px; min-width: 0; font-size: 12.5px; color: var(--text-secondary); line-height: 1.45; }
+.flow-msg.facts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.flow-msg b { color: var(--text-primary); font-weight: 600; }
+.flow-msg .fm-when { margin-right: 4px; font-variant-numeric: tabular-nums; }
+.flow-msg .fm-fact { display: inline-flex; gap: 5px; align-items: baseline; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface-2, rgba(127,127,127,.08)); color: var(--text-primary); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.flow-msg .fm-fact em { font-style: normal; color: var(--text-muted); font-size: 11.5px; }
+.flow-msg .fm-fact.bad { border-color: rgba(239, 83, 80, .55); background: rgba(239, 83, 80, .12); }
+.flow-msg .fm-fact.good { border-color: rgba(47, 191, 113, .55); background: rgba(47, 191, 113, .12); }
+.flow-msg .fm-n { color: var(--text-muted); margin-left: 4px; }
+.flow-act { display: flex; gap: 6px; flex: none; }
+.flow-act:empty { display: none; }
+.flow-act button { padding: 6px 12px; font-size: 12.5px; border-radius: 9px; white-space: nowrap; }
+.flow-export { flex-basis: 100%; display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; padding-top: 8px; border-top: 1px dashed var(--border); }
+.flow-export[hidden] { display: none; }
+.fe-sets { display: flex; flex-wrap: wrap; gap: 6px; flex: 1 1 auto; min-width: 0; }
+.fe-set { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border); font-size: 12px; cursor: pointer; user-select: none; }
+.fe-set:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.flow-export .vb-export { margin-left: auto; }
+.flow-export .dd:has(#csvFmt) { width: 220px; }
+.flow-export .dd-btn { min-height: 34px; padding: 5px 10px; font-size: 12.5px; }
+body[data-step="1"] #chartsHead, body[data-step="3"] #chartsHead { display: none !important; }
+@media (max-width: 900px) {
+  .flow-bar { margin-bottom: 10px; border: 1px solid var(--border); border-radius: var(--radius-md); }
+  .flow-steps button span { display: none; }
+  .flow-steps button[aria-current="step"] span { display: inline; }
+  .flow-export .vb-export { margin-left: 0; width: 100%; }
+  .flow-export .dd:has(#csvFmt) { flex: 1; width: auto; }
+}

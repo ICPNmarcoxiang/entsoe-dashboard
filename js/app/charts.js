@@ -12,6 +12,8 @@ const COARSE = new Set(['day', 'week', 'month', 'year']);
 // ---------- panel catalogue ----------
 // `help` explains each panel in plain words; `color` is its accent in the UI.
 export const PANELS = [
+  { id: 'balance', title: 'Demand vs supply', color: '#ef6b5b', datasets: () => ['load', 'gen'], on: false,
+    help: 'Demand (what was consumed) against the electricity produced inside the zone. Red band: demand above domestic production, covered by imports. Green band: production above demand, exported.' },
   { id: 'gen', title: 'Generation mix', color: '#e8892b', datasets: o => ['gen', 'load', ...(o.imports ? [o.sched ? 'sched' : 'flows'] : [])], on: true,
     help: 'Which power plants produced the electricity, stacked by type (gas, nuclear, wind, solar…). The black line is total demand: any gap is filled by imports.' },
   { id: 'price', title: 'Day-ahead price', color: '#7c8cff', datasets: () => ['price'], on: true,
@@ -227,6 +229,34 @@ export function buildPanel(panelId, R, frame, opts) {
       if (opts.fcst && c('load:fcst')) series.push(lineSeries(R, 'Load forecast', v('load:fcst'), '#6a4ce2', { z: 5, lineStyle: { width: 1.2, type: 'dashed' } }));
       opt.series = series;
       return { option: opt, ids: [...genIds, netId, 'load', 'load:fcst'].filter(c), sub: `${unit} · stacked by production type` };
+    }
+
+    case 'balance': {
+      const L = v('load'); const G = v('gen:total');
+      if (!L || !G) return null;
+      const unit = c('load').unit;
+      const opt = baseOption(R, { unit, slider: opts.slider });
+      const n = R.t.length;
+      const base = new Float64Array(n); const short = new Float64Array(n); const sur = new Float64Array(n);
+      for (let i = 0; i < n; i++) {
+        const l = L[i]; const g = G[i];
+        if (Number.isNaN(l) || Number.isNaN(g)) { base[i] = short[i] = sur[i] = NaN; continue; }
+        base[i] = Math.min(l, g); short[i] = Math.max(l - g, 0); sur[i] = Math.max(g - l, 0);
+      }
+      // the gap between the two lines, as a band: red where demand is above production, green where below
+      const band = (name, vals, color) => ({ ...lineSeries(R, name, vals, color, { stack: 'bal', lineStyle: { width: 0 }, areaStyle: { color, opacity: 0.38 } }), stackStrategy: 'all' });
+      opt.series = [
+        { ...lineSeries(R, '', base, 'rgba(0,0,0,0)', { stack: 'bal', lineStyle: { width: 0 } }), stackStrategy: 'all', legendHoverLink: false },
+        band('Shortfall · imported', short, '#ef5350'),
+        band('Surplus · exported', sur, '#2fbf71'),
+        lineSeries(R, 'Domestic production', G, '#e8892b', { z: 4, lineStyle: { width: 1.8 } }),
+        lineSeries(R, 'Demand', L, INK.primary, { z: 5, lineStyle: { width: 2 } }),
+      ];
+      opt.legend = { ...opt.legend, data: ['Demand', 'Domestic production', 'Shortfall · imported', 'Surplus · exported'] };
+      let lo = Infinity; for (const x of base) if (x < lo) lo = x;
+      if (Number.isFinite(lo) && lo > 0) opt.yAxis.min = Math.floor(lo * 0.9 / 1000) * 1000; // the lines fill the height: the gap is what matters
+      opt.tooltip.formatter = (f => ps => f(ps.filter(x => !/^(Shortfall|Surplus)/.test(x.seriesName) || x.value[1] > 0)))(opt.tooltip.formatter); // only the band that applies
+      return { option: opt, ids: ['load', 'gen:total'].filter(c), sub: `${unit} · red: demand above production · green: surplus` };
     }
 
     case 'price': {
