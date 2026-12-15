@@ -358,7 +358,12 @@ export class PowerMap {
     this.dirty = true;
     this.aspect = w / h;
     if (this.userView) this.applyCam({ x: this.camera.position.x, y: this.camera.position.y, h: this.camera.top }); // keep the user's view
-    else if (this.view) this.frameView();
+    else if (this.view) {
+      // the map's box changed (side panel pinned, window resized): glide to the new framing instead of jumping
+      if (this.framed && !this.fly) this.flyFrom = { x: this.camera.position.x, y: this.camera.position.y, h: this.camera.top };
+      this.frameView();
+      this.framed = true;
+    }
   }
   /** Glide back to the zone's own framing (button or double-click). */
   recentre() {

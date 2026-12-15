@@ -166,7 +166,13 @@ function initSidebar() {
   setPinned(localStorage.getItem('entsoe-sidebar-pinned') === '1');
   const togglePin = () => {
     const on = !document.body.classList.contains('sidebar-pinned');
+    // the page slides to its new place with the panel (measured before and after, animated with a transform only)
+    const main = document.querySelector('main'); const x0 = main.getBoundingClientRect().left;
     setPinned(on);
+    const dx = x0 - main.getBoundingClientRect().left;
+    if (dx && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      main.animate([{ transform: `translateX(${dx}px)` }, { transform: 'none' }], { duration: 280, easing: 'cubic-bezier(.2, .8, .2, 1)' });
+    }
     document.body.classList.remove('sidebar-peek');
     // unpinned: the panel slides away now, even with the pointer still on it (until the pointer leaves)
     document.body.classList.toggle('sidebar-suppress', !on);

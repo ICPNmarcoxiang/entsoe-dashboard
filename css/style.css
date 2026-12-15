@@ -678,7 +678,7 @@ img.flag { width: 16px; height: 12px; border-radius: 2px; object-fit: cover; fle
 .sb-handle { display: none; }
 @media (min-width: 901px) {
   /* the panel always floats; pinned, the page makes room for it at once (animating the padding relaid out the page every frame) */
-  .layout { grid-template-columns: 1fr; padding-left: 0; }
+  .layout { grid-template-columns: 1fr; padding-left: 0; overflow-x: clip; }
   body.sidebar-pinned .layout { padding-left: var(--sidebar); }
   body.sidebar-pinned .sidebar { transform: none; box-shadow: none; background: var(--bg); }
   .sidebar {
