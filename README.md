@@ -46,12 +46,12 @@ imbalance prices, with hourly detail across days, weeks or months.
 
 ## How the data gets to the page
 
-The ENTSO-E API sends no CORS headers, so a browser page cannot read it directly. Three routes:
+The ENTSO-E API sends no CORS headers, so a browser page cannot read it directly. The site therefore reads a
+copy that GitHub downloads for it every night; no Cloudflare or other relay is involved.
 
-1. **Live, through your relay** (any zone, any period): a tiny Cloudflare Worker (`worker/worker.js`)
-   forwards requests to `web-api.tp.entsoe.eu`. You paste the relay URL and your API token in **Setup**;
-   the token stays in your browser (session only unless you tick "remember") and is sent only to your relay.
-2. **Daily snapshot** (GitHub Actions, `ENTSOE_API_KEY` secret), in two parts:
+1. **Nightly snapshot** (GitHub Actions, `ENTSOE_API_KEY` secret), every day at **00:00 Italian time**
+   (the workflow is scheduled at 22:00 and 23:00 UTC and runs only the one that is local midnight, so it follows
+   summer and winter time). Two parts:
    - **Open, no token needed**: only items on ENTSO-E's *List of Data Available for Free Re-use*
      (CC BY 4.0): cross-border physical flows (12.1.G), imbalance prices (17.1.G), imbalance volumes (17.1.H).
      Borders excluded from that list (GB interconnectors BritNed, IFA, Nemo Link; MD, TR, UA) are dropped.
@@ -65,43 +65,19 @@ The ENTSO-E API sends no CORS headers, so a browser page cannot read it directly
      for your own use (re-use rights for these items can't be sub-licensed).
 
    Everything lives on the `snapshot-data` branch, force-pushed each run, so the repository history doesn't grow.
-   Besides the daily full run, a quick run every 2 hours refreshes the last 3 days only, so the site has
-   near-live data with **no relay at all** (the page only talks to GitHub). Day-ahead prices are published
-   once a day, so for prices this is as fresh as live.
-3. **Local server, for networks that block Cloudflare** (`*.workers.dev`): `npm start` (Node 18+) serves the
-   dashboard at `http://localhost:8787` and relays its live requests from your own computer straight to
-   ENTSO-E (`scripts/local-relay.mjs`, no dependencies). Page and relay share one origin, so **Setup** fills
-   the relay URL in by itself; just paste your token. It listens on 127.0.0.1 only. Behind a company proxy,
-   start it with `NODE_USE_ENV_PROXY=1 npm start` (Node 22.21+/24, uses `HTTPS_PROXY`). The public site can
-   also use it: set Relay URL to `http://localhost:8787` (Chrome/Edge/Firefox).
+   A run can also be started by hand: *Actions → Snapshot data & deploy site → Run workflow*.
+2. **Optional: live data from your own computer.** `npm start` (Node 18+) serves the dashboard at
+   `http://localhost:8787` and relays its live requests from your computer straight to ENTSO-E
+   (`scripts/local-relay.mjs`, no dependencies). Page and relay share one origin, so **Setup** fills the relay URL
+   in by itself; just paste your token. It listens on 127.0.0.1 only. Behind a company proxy, start it with
+   `NODE_USE_ENV_PROXY=1 npm start` (Node 22.21+/24, uses `HTTPS_PROXY`).
 
 Loaded chunks (dataset × zone × month) are cached in the browser (IndexedDB). Settled months are reused;
 recent ones are refreshed.
 
 ## Setup
 
-### 1. Relay (Cloudflare Worker, free tier)
-
-**Automatic (recommended):** create a Cloudflare API token with the *Edit Cloudflare Workers* template,
-then add two repository secrets: `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. The
-*Deploy Cloudflare relay* workflow deploys `worker/` (run it from the Actions tab; it also runs whenever
-`worker/` changes). The relay URL appears in the workflow log.
-
-**By hand:**
-
-Dashboard route: Cloudflare → *Workers & Pages* → *Create* → *Worker* → name `entsoe-relay` → *Deploy* →
-*Edit code* → paste `worker/worker.js` → *Deploy*. Then *Settings → Variables and secrets* → add
-`ALLOWED_ORIGINS` = `https://stephj997.github.io`.
-CLI route: `npx wrangler deploy` (uses `wrangler.toml` at the repository root).
-
-**Connected to Git (current setup):** the Worker `entsoe-relay` is linked to this repository through Cloudflare
-Workers Builds, so every push to `main` redeploys the relay using the root `wrangler.toml`. Don't remove that file:
-without it, Cloudflare would publish the repository as a static site instead of the relay.
-
-Open the site → **Setup** → paste `https://entsoe-relay.<your-subdomain>.workers.dev` and your token →
-*Test connection* → *Save*.
-
-### 2. Snapshot (optional but recommended)
+### Snapshot
 
 Repository → *Settings → Secrets and variables → Actions* → *New repository secret*:
 `ENTSOE_API_KEY` = your token, and optionally `SNAPSHOT_PASSPHRASE` = a long passphrase (at least 12

@@ -3,10 +3,11 @@ name: Snapshot data & deploy site
 on:
   push:
     branches: [main]
-    paths-ignore: ['worker/**', '.github/workflows/deploy-worker.yml']
   schedule:
-    - cron: '17 5 * * *'      # daily 05:17 UTC: full download and backfill
-    - cron: '47 */2 * * *'    # every 2 hours: last 3 days only (near-live data, no relay needed)
+    # every day at 00:00 Italian time: GitHub schedules in UTC, so both candidates are listed
+    # and the "when" job below keeps the one that is local midnight (summer or winter time)
+    - cron: '0 22 * * *'
+    - cron: '0 23 * * *'
   workflow_dispatch:
     inputs:
       fetch:
@@ -25,7 +26,23 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  when:
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.c.outputs.run }}
+    steps:
+      - id: c
+        run: |
+          off=$(TZ=Europe/Rome date +%z)   # +0200 in summer (CEST), +0100 in winter (CET)
+          if [ "${{ github.event_name }}" != "schedule" ]; then echo run=true
+          elif [ "${{ github.event.schedule }}" = "0 22 * * *" ] && [ "$off" = "+0200" ]; then echo run=true
+          elif [ "${{ github.event.schedule }}" = "0 23 * * *" ] && [ "$off" = "+0100" ]; then echo run=true
+          else echo run=false; fi >> "$GITHUB_OUTPUT"
+          echo "event ${{ github.event_name }} '${{ github.event.schedule }}', Rome offset $off"
+
   build-deploy:
+    needs: when
+    if: needs.when.outputs.run == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 75
     environment:
@@ -60,13 +77,11 @@ jobs:
           fi
 
       - name: Download new data from ENTSO-E
-        # code pushes only republish the site (fast); data is downloaded by the daily run or a manual run
+        # code pushes only republish the site (fast); data is downloaded by the nightly run or a manual run
         if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.fetch)
         env:
           ENTSOE_API_KEY: ${{ secrets.ENTSOE_API_KEY }}
           SNAPSHOT_PASSPHRASE: ${{ secrets.SNAPSHOT_PASSPHRASE }}
-          SNAPSHOT_RECENT: ${{ github.event.schedule == '47 */2 * * *' && '1' || '' }}
-          SNAPSHOT_MINUTES: ${{ github.event.schedule == '47 */2 * * *' && '10' || '' }}
         run: node scripts/snapshot.mjs
 
       - name: Save snapshot data (orphan branch, no history growth)

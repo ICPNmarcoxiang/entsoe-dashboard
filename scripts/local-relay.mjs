@@ -1,12 +1,12 @@
 // Local server: serves the dashboard AND relays its live requests to the ENTSO-E API,
-// for networks where the Cloudflare relay (*.workers.dev) is blocked.
+// for live data from your own computer (the public site itself reads the nightly GitHub copy).
 //
 //   npm start            → open http://localhost:8787
 //   PORT=9000 npm start  → another port
 //
 // The page and the relay share one origin, so there is no CORS or mixed-content problem and
 // the relay URL in Setup fills itself in. The ENTSO-E token stays in your browser; it is only
-// sent to this local process, which forwards it to ENTSO-E (same behaviour as worker/worker.js).
+// sent to this local process, which forwards it to ENTSO-E.
 // Node 18+; no dependencies.
 import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
@@ -95,7 +95,7 @@ const server = createServer(async (req, res) => {
 
 server.listen(PORT, HOST, () => {
   console.log(`Power Explorer running at http://localhost:${PORT}`);
-  console.log('Live data goes from this computer straight to ENTSO-E (no Cloudflare). Press Ctrl+C to stop.');
+  console.log('Live data goes from this computer straight to ENTSO-E . Press Ctrl+C to stop.');
 });
 server.on('error', e => {
   console.error(e.code === 'EADDRINUSE' ? `Port ${PORT} is busy: try PORT=8788 npm start` : e.message);

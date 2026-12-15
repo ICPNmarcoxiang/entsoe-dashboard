@@ -935,3 +935,43 @@ body.data-loading .charts, body.data-loading .hero, body.data-loading .map-hud, 
 @keyframes riseIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 body.fresh .hero > *, body.fresh .chartbox, body.fresh .hud-card, body.fresh .strip-card { animation: riseIn .42s cubic-bezier(.2, .8, .2, 1) both; animation-delay: calc(var(--i, 0) * 45ms); }
 @media (prefers-reduced-motion: reduce) { body.fresh .hero > *, body.fresh .chartbox, body.fresh .hud-card, body.fresh .strip-card { animation: none; } }
+
+/* ---- anomaly finder (a panel under the view bar) ---- */
+.view-bar { position: relative; }
+.vb-anom { display: inline-flex; align-items: center; gap: 7px; min-height: 34px; padding: 5px 12px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--surface-1); color: var(--text-primary); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.vb-anom:hover, .vb-anom[aria-expanded="true"] { border-color: var(--accent); background: var(--accent-soft); }
+.vb-anom svg { width: 16px; height: 16px; fill: none; stroke: var(--accent); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.an-panel { position: absolute; z-index: 70; top: calc(100% + 6px); left: 0; width: min(860px, 100%); max-height: min(72vh, 720px); display: flex; flex-direction: column;
+  border-radius: var(--radius); background: var(--surface-1); border: 1px solid var(--border-strong, var(--border)); box-shadow: 0 24px 60px rgba(0, 0, 0, .45); animation: pageIn .2s ease both; }
+.an-panel[hidden] { display: none; }
+.an-head { display: flex; align-items: baseline; gap: 10px; padding: 12px 14px 8px; }
+.an-head b { font-size: 14.5px; }
+.an-sub { flex: 1; font-size: 12px; color: var(--text-muted); }
+.an-x { border: 0; background: none; color: var(--text-secondary); font-size: 14px; cursor: pointer; padding: 2px 6px; border-radius: 6px; }
+.an-x:hover { background: var(--surface-2); color: var(--text-primary); }
+.an-form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 12px; padding: 4px 14px 10px; }
+.an-form label { display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; color: var(--text-secondary); margin: 0; }
+.an-form label[hidden] { display: none; }
+.an-form input, .an-form select { min-width: 0; height: 32px; padding: 4px 8px; font-size: 12.5px; background: var(--surface-2); color: var(--text-primary); border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.an-form input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.an-form .dd-btn { min-height: 32px; padding: 4px 9px; font-size: 12.5px; }
+.an-thr, .an-hours > span { display: flex; align-items: center; gap: 6px; }
+.an-thr input { width: 84px; flex: none; }
+.an-thr .dd { flex: 1; min-width: 0; }
+.an-thr i { font-style: normal; color: var(--text-muted); }
+.an-hours input { width: 64px; }
+.an-bar { display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+.an-sum { flex: 1; font-size: 12.5px; color: var(--text-secondary); }
+.an-sum b { color: var(--text-primary); }
+.an-csv { padding: 6px 11px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--surface-2); color: var(--text-secondary); font: inherit; font-size: 12px; cursor: pointer; }
+.an-csv:hover { border-color: var(--accent); color: var(--text-primary); }
+.an-go { padding: 7px 18px; font-size: 12.5px; }
+.an-res { overflow: auto; min-height: 0; }
+.an-res table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+.an-res th { position: sticky; top: 0; background: var(--surface-1); text-align: left; font-weight: 600; color: var(--text-muted); padding: 7px 10px; border-bottom: 1px solid var(--border); }
+.an-res td { padding: 6px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.an-res td small { color: var(--text-muted); }
+.an-res tbody tr { cursor: pointer; }
+.an-res tbody tr:hover, .an-res tbody tr:focus-visible { background: var(--surface-2); outline: none; }
+.an-res tbody tr.on { background: var(--accent-soft); }
+@media (max-width: 700px) { .an-form { grid-template-columns: 1fr 1fr; } .an-sub { display: none; } }

@@ -117,6 +117,8 @@
             <option value="impMax">Largest net import</option>
             <option value="impMin">Largest net export</option>
           </select>
+          <button type="button" class="vb-anom" id="anomBtn" aria-expanded="false" aria-controls="anomPanel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l5-6 4 3 4-7 5 6"/><circle cx="16" cy="7" r="2.2"/></svg>Anomalies…</button>
+          <div class="an-panel" id="anomPanel" hidden></div>
           <span class="vb-zoom" id="zoomInfo"></span>
           <div class="vb-export"><select id="csvFmt" aria-label="CSV number format" title="Number format of the CSV file"><option value="intl">US / English Excel · 1234.5 ,</option><option value="eu">Italian / European Excel · 1234,5 ;</option></select><button type="button" class="primary" id="exportRange" title="Download every chart shown, for the zoomed range (or the whole period)">Export CSV</button></div>
         </div>
@@ -313,8 +315,8 @@
             <label class="toggle-row"><input type="checkbox" id="remember"> <span>Remember on this device <small>stored in this browser only</small></span></label>
             <details class="advanced" id="setupAdvanced">
               <summary>Advanced: live data with your own ENTSO-E token</summary>
-              <p class="card-sub">The ENTSO-E API blocks direct browser calls (no CORS), so live requests go through your own Cloudflare Worker relay (already filled in below). Paste your ENTSO-E token, click <b>Test connection</b>, then <b>Save</b>. The token is only sent to the relay, which forwards it to ENTSO-E.</p>
-              <div class="field"><label for="relayUrl">Relay URL</label><input id="relayUrl" placeholder="https://entsoe-relay.<your-subdomain>.workers.dev"></div>
+              <p class="card-sub">Not needed for normal use: the site reads the copy GitHub downloads every night. For live data, run <code>npm start</code> in the project folder on your own computer and open <a href="http://localhost:8787" target="_blank" rel="noopener">http://localhost:8787</a>: the relay URL fills itself in, then paste your ENTSO-E token and click <b>Test connection</b>.</p>
+              <div class="field"><label for="relayUrl">Relay URL</label><input id="relayUrl" placeholder="http://localhost:8787 (npm start on your computer)"></div>
               <div class="field"><label for="token">ENTSO-E API token</label><input id="token" type="password" autocomplete="off" placeholder="paste your security token"></div>
               <div class="btnrow">
                 <button id="testConn" class="btn vbtn">Test connection</button>
@@ -326,23 +328,14 @@
             </div>
             <div id="settingsOut" class="status" role="status" aria-live="polite"></div>
           </div>
-          <div class="card setup-alt">
-            <h3>Can't connect from work?</h3>
-            <p class="card-sub">Some company networks block the Cloudflare relay used for live data. Two easy ways round it:</p>
-            <ol class="altlist">
-              <li><b>Just use the copy from GitHub.</b> It is refreshed every 2 hours, so it is never far behind. Nothing to set up: unlock it with your passphrase.</li>
-              <li><b>Live data from your own computer.</b> In the project folder run <code>npm start</code>, then open <a href="http://localhost:8787" target="_blank" rel="noopener">http://localhost:8787</a>. The relay URL fills itself in.</li>
-            </ol>
-          </div>
           <div class="card setup-snap">
             <h3>Published snapshot</h3>
-            <p class="card-sub">The copy of ENTSO-E data that GitHub downloads (fully every morning, the last few days every 2 hours), so pages open fast without a token.</p>
+            <p class="card-sub">The copy of ENTSO-E data that GitHub downloads every night at 00:00 (Italian time), so pages open fast without a token.</p>
             <div id="snapInfo" class="snapinfo">Checking…</div>
           </div>
           <details class="card prose setup-steps">
             <summary><h3>One-time setup (for the owner of this dashboard)</h3></summary>
             <ol>
-              <li><b>Relay (Cloudflare Worker).</b> Deployed at <code>entsoe-relay.stefano-jiang97.workers.dev</code> and pre-filled above. To update it, see the README.</li>
               <li><b>Snapshot (GitHub Actions).</b> With the <code>ENTSOE_API_KEY</code> repository secret set, a scheduled workflow downloads the zones in <code>snapshot.config.json</code>. Data on ENTSO-E's free re-use list (cross-border physical flows, imbalance prices and volumes, CC BY 4.0; GB interconnectors excluded) is published openly. Prices, load, generation, capacity and reservoirs are only stored <b>encrypted</b> (AES-256) with the <code>SNAPSHOT_PASSPHRASE</code> secret: they are for your own use, so keep the passphrase to yourself.</li>
             </ol>
             <p class="vnote">Data: ENTSO-E Transparency Platform. Items on ENTSO-E's List of Data Available for Free Re-use are CC BY 4.0 (credit ENTSO-E, say if you changed the data). Other items, including day-ahead prices (owned by the power exchanges), actual load and generation per type, are fine for your own analysis but need the primary data owner's agreement before you republish them.</p>

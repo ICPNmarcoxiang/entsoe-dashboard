@@ -33,7 +33,7 @@ export function enhanceSelect(sel, o = {}) {
   btn.setAttribute('aria-expanded', 'false');
   const lab = sel.id && document.querySelector(`label[for="${sel.id}"]`);
   if (lab) { lab.htmlFor = ''; lab.onclick = () => btn.focus(); }
-  btn.setAttribute('aria-label', sel.getAttribute('aria-label') || lab?.textContent.replace('?', '').trim() || '');
+  btn.setAttribute('aria-label', sel.getAttribute('aria-label') || (lab ? lab.textContent.replace('?', '').trim() : sel.closest('label')?.firstChild?.textContent?.trim()) || '');
   wrap.appendChild(btn);
   const pop = document.createElement('div');
   pop.className = 'dd-pop';

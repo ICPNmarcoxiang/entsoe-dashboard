@@ -35,7 +35,9 @@ function cellWriter(style) {
   const num = v => (v === null || v === undefined || Number.isNaN(v) ? '' : style === 'eu' ? String(+v.toFixed(3)).replace('.', ',') : String(+v.toFixed(3)));
   return { sep, row: cells => cells.map(c => (typeof c === 'number' || c === null ? num(c) : quote(String(c ?? '')))).join(sep) };
 }
-const BOM = '﻿'; // lets Excel read the file as UTF-8 (€, accents, dashes)
+const BOM = '﻿';
+/** Any small table (first row = header) as CSV text in the chosen style. */
+export function csvRows(rows, style) { const w = cellWriter(style); return BOM + rows.map(w.row).join('\r\n') + '\r\n'; } // lets Excel read the file as UTF-8 (€, accents, dashes)
 const tLocal = (R, i) => fmtLocal(R.t[i], R.res === 'month' || R.res === 'year' ? R.res : 'hour');
 const tUtc = (R, i) => new Date(R.tUtc[i]).toISOString().replace('.000Z', 'Z');
 const head = (R, id) => `${R.cols[id].label} [${R.cols[id].unit}]`;

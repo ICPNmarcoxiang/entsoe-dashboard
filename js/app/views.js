@@ -782,7 +782,7 @@ function initSettings() {
       setStatus(`✓ Relay and token work (test: French load, ${pts} data points). Remember to Save.`);
     } catch (e) {
       let hint = '';
-      if (/Failed to fetch|Load failed|NetworkError|Network error/i.test(e.message)) hint = ' The relay could not be reached from this page: check the relay URL, or whether the Worker is running the relay code (/health should answer {"ok":true}). Some company networks block the Cloudflare relay: then use the copy GitHub refreshes every 2 hours (nothing to set up, just your passphrase), or run npm start on your own computer and open http://localhost:8787 (the relay URL fills itself in).';
+      if (/Failed to fetch|Load failed|NetworkError|Network error/i.test(e.message)) hint = ' The relay could not be reached: start it on your computer with npm start (then open http://localhost:8787), or simply use the nightly copy from GitHub with your passphrase.';
       else if (e.status >= 500 || e.retryable) hint = ' Your relay reached ENTSO-E, but ENTSO-E\'s servers are slow or overloaded right now (not a problem with your setup). Try again later; the dashboard retries automatically and falls back to saved data meanwhile.';
       else if (e.status === 401 || e.status === 403) hint = ' ENTSO-E rejected the token: check it on the Transparency Platform (My Account Settings).';
       setStatus('✗ ' + e.message + hint);

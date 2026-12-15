@@ -1,9 +1,0 @@
-# Cloudflare Workers config for the CORS relay (worker/worker.js).
-# The Worker "entsoe-relay" is connected to this repository (Workers Builds):
-# every push to main runs `npx wrangler deploy` here and deploys the relay.
-name = "entsoe-relay"
-main = "worker/worker.js"
-compatibility_date = "2026-01-01"
-workers_dev = true
-# keep variables set in the Cloudflare dashboard (e.g. ALLOWED_ORIGINS)
-keep_vars = true

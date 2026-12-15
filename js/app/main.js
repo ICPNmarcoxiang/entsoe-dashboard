@@ -4,7 +4,8 @@ import { resample } from '../core/frame.js';
 import { localToUtc, tzOffset, DAY, fmtLocal, fmtRange } from '../core/time.js';
 import { PANELS, buildPanel, setPinned, isCompact, baseOption } from './charts.js';
 import { renderHero } from './hero.js';
-import { orderIds, csvWide, csvStyle, CSV_KEY } from './export.js';
+import { orderIds, csvWide, csvRows, csvStyle, CSV_KEY } from './export.js';
+import { initAnomalyPanel } from './anomaly.js';
 import { PowerMap } from './map3d.js';
 import { THEME, initTheme, setTheme } from './theme.js';
 import { enhanceSelect, ddOpenIn } from './dropdown.js';
@@ -230,6 +231,10 @@ function initSidebar() {
   $('csvFmt').value = csvStyle();
   $('csvFmt').onchange = () => { localStorage.setItem(CSV_KEY, $('csvFmt').value); const d = $('dlStyle'); if (d) d.value = $('csvFmt').value; };
   $('exportRange').onclick = exportRange;
+  app.anomalies = initAnomalyPanel({
+    btn: $('anomBtn'), panel: $('anomPanel'), getR: () => app.R, jump: i => jumpTo(app.R.t[i]),
+    csv: (rows, name) => download(`${state.zone}_${name}_${state.from}_${state.to}.csv`, csvRows(rows, csvStyle()), 'text/csv;charset=utf-8'),
+  });
   $('findSel').onchange = () => { const k = $('findSel').value; if (!k) return; $('findSel').value = ''; $('findSel').dispatchEvent(new Event('change')); findMoment(k); };
   $('sidebarToggle').onclick = () => {
     const open = !document.body.classList.contains('sidebar-open');
@@ -519,6 +524,7 @@ function renderExplorer() {
   app.R = R; app.exportIds = built.flatMap(x => x.b?.ids ?? []);
   if (win) requestAnimationFrame(() => app.charts.forEach(c => c.resize())); // rows share the height: size each chart once all are in
   zoomInfo();
+  app.anomalies?.refresh(); // new data: search again if the panel is open
   renderMap(frame, R, opts);
   loadChoro(frame, R);
   if (empty.length) {
@@ -781,7 +787,13 @@ function findMoment(kind) {
   let best = -1;
   if (x) for (let i = 0; i < x.length; i++) if (Number.isFinite(x[i]) && (best < 0 || sign * x[i] > sign * x[best])) best = i;
   if (best < 0) { message('info', `No ${what} data in this view: turn on the chart that shows it, or pick another period.`); return; }
-  const t = R.t[best]; const step = (R.t[1] - R.t[0]) || 3600e3;
+  jumpTo(R.t[best]);
+}
+/** Zoom every chart on time t (about 3 days around it at hourly detail) and pin that hour. */
+function jumpTo(t) {
+  const R = app.R; if (!R || !app.charts.length) return;
+  if (!document.body.classList.contains('charts-page') && matchMedia('(min-width: 901px)').matches) document.querySelector('#viewBar [data-view=charts]')?.click();
+  const step = (R.t[1] - R.t[0]) || 3600e3;
   const lo = Math.max(R.xMin, t - 36 * step); const hi = Math.min(R.xMax, t + 36 * step);
   for (const c of app.charts) c.dispatchAction({ type: 'dataZoom', startValue: lo, endValue: hi });
   // pin once every chart has redrawn the zoom (else the values shown would be those of the old view)
