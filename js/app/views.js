@@ -11,7 +11,7 @@ import { alpha } from './theme.js';
 import { saveSettings, idbStore } from './sources.js';
 import { fmtNum, esc, download, loadScript } from './format.js';
 import { state, app, displayTz, rangeUtc, resampleFor, message, rebuildLoader, sourceBadge, loadExplorer, clearMessages } from './main.js';
-import { orderIds, csvWide, csvLong, workbook, defaultCsvStyle } from './export.js';
+import { orderIds, csvWide, csvLong, workbook, defaultCsvStyle, csvStyle, CSV_KEY } from './export.js';
 
 const $ = id => document.getElementById(id);
 let cmpCharts = [];
@@ -229,7 +229,7 @@ export function init() {
   $('hmMetric').innerHTML = $('cmpMetric').innerHTML;
   getCmpZones = zonePicker($('cmpZones'), $('cmpZonesHead'), [state.zone], 8, { colors: true });
   getDlZones = zonePicker($('dlZones'), $('dlZonesHead'), [state.zone], 20);
-  $('dlStyle').value = localStorage.getItem('entsoe-csv-style') || defaultCsvStyle();
+  $('dlStyle').value = csvStyle();
   $('cmpLoad').onclick = runCompare;
   $('cmpLayout').querySelectorAll('button').forEach(b => {
     b.onclick = () => {
@@ -712,7 +712,7 @@ async function runDownload() {
     const stamp = `${state.from}_${state.to}_${state.res}`;
     const meta = { zones, from: state.from, to: state.to, res: state.res, unit: state.unit, tz: tables[0]?.R.tz };
     const style = $('dlStyle').value;
-    localStorage.setItem('entsoe-csv-style', style);
+    localStorage.setItem(CSV_KEY, style); const cf = document.getElementById('csvFmt'); if (cf) cf.value = style;
     if (fmt === 'xlsx') {
       out.textContent = 'Building Excel file…';
       if (!window.XLSX) await loadScript('https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js');

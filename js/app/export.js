@@ -25,9 +25,10 @@ export function orderIds(ids) {
 
 // ---- number style ----
 /** 'eu' (semicolon + decimal comma, what Excel expects in Italy and most of Europe) or 'intl' (comma + dot). */
-export function defaultCsvStyle() {
-  try { return new Intl.NumberFormat(navigator.language).format(1.5).includes(',') ? 'eu' : 'intl'; } catch { return 'intl'; }
-}
+/** US / English Excel (1234.5, comma-separated) unless the user picked the European style. */
+export const CSV_KEY = 'entsoe-csv-fmt';
+export function defaultCsvStyle() { return 'intl'; }
+export const csvStyle = () => localStorage.getItem(CSV_KEY) || defaultCsvStyle();
 function cellWriter(style) {
   const sep = style === 'eu' ? ';' : ',';
   const quote = s => (s.includes(sep) || /["\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
@@ -40,12 +41,12 @@ const tUtc = (R, i) => new Date(R.tUtc[i]).toISOString().replace('.000Z', 'Z');
 const head = (R, id) => `${R.cols[id].label} [${R.cols[id].unit}]`;
 
 /** One wide table: time columns then one column per series (zone | series when several zones). */
-export function csvWide(tables, meta, style) {
+export function csvWide(tables, meta, style, rows) {
   const w = cellWriter(style);
   const R0 = tables[0].R;
   const many = tables.length > 1;
   const lines = [w.row([`Time (${R0.tz})`, 'Time (UTC)', ...tables.flatMap(t => t.ids.map(id => (many ? `${t.zone} | ` : '') + head(t.R, id)))])];
-  for (let i = 0; i < R0.t.length; i++) {
+  for (const i of rows ?? R0.t.keys()) {
     lines.push(w.row([tLocal(R0, i), tUtc(R0, i), ...tables.flatMap(t => t.ids.map(id => t.R.cols[id].values[i] ?? null))]));
   }
   return BOM + lines.join('\r\n') + '\r\n';

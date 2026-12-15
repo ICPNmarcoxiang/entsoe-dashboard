@@ -103,13 +103,29 @@
 
       <!-- EXPLORER -->
       <section class="view active" id="view-explorer">
+        <div class="view-bar" id="viewBar">
+          <div class="vb-seg" role="tablist" aria-label="View"><button type="button" role="tab" data-view="charts">Charts</button><button type="button" role="tab" data-view="map">Map</button></div>
+          <div class="pbar" id="pbar"><button type="button" class="pb-step" data-shift="-1" aria-label="Previous period">◀</button><button type="button" class="pb-now" id="pbNow" aria-haspopup="dialog" aria-expanded="false" title="Choose the first and last day"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg><b id="pbTxt"></b><span id="pbLen"></span></button><button type="button" class="pb-step" data-shift="1" aria-label="Next period">▶</button></div>
+          <select id="findSel" aria-label="Find a special moment" title="Jump to a special moment: every chart zooms on it and the hour is pinned">
+            <option value="">Find a moment…</option>
+            <option value="loadMax">Highest demand</option>
+            <option value="genMin">Lowest generation</option>
+            <option value="gapMax">Biggest shortfall (demand − generation)</option>
+            <option value="gapMin">Biggest surplus (generation − demand)</option>
+            <option value="priceMax">Highest price</option>
+            <option value="priceMin">Lowest price</option>
+            <option value="impMax">Largest net import</option>
+            <option value="impMin">Largest net export</option>
+          </select>
+          <span class="vb-zoom" id="zoomInfo"></span>
+          <div class="vb-export"><select id="csvFmt" aria-label="CSV number format" title="Number format of the CSV file"><option value="intl">US / English Excel · 1234.5 ,</option><option value="eu">Italian / European Excel · 1234,5 ;</option></select><button type="button" class="primary" id="exportRange" title="Download every chart shown, for the zoomed range (or the whole period)">Export CSV</button></div>
+        </div>
         <div class="hero" id="hero" hidden></div>
         <div class="mapbox" id="mapBox" hidden>
-          <div class="map-stage"><div class="map-canvas"></div><div class="map-labels"></div><div class="map-legend"></div><div class="map-choro" hidden><div class="mc-tabs" role="group" aria-label="Colour the map by"><button data-m="price">Price</button><button data-m="renew">Renewables</button><button data-m="net">Net imports</button></div><div class="mc-title"></div><div class="mc-scale"><span class="mc-lo"></span><i class="mc-bar"></i><span class="mc-hi"></span></div><div class="mc-note"></div></div><button type="button" class="charts-launch" id="chartsLaunch" aria-controls="chartsDock" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5M4 19h16M8 15l4-5 3 3 5-6"/></svg><span>Charts</span><b id="launchN"></b></button><div class="map-side"><div class="map-hud"></div></div><a class="map-attrib" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">Borders © OpenStreetMap contributors</a></div>
+          <div class="map-stage"><div class="map-canvas"></div><div class="map-labels"></div><div class="map-legend"></div><div class="map-choro" hidden><div class="mc-tabs" role="group" aria-label="Colour the map by"><button data-m="price">Price</button><button data-m="renew">Renewables</button><button data-m="net">Net imports</button></div><div class="mc-title"></div><div class="mc-scale"><span class="mc-lo"></span><i class="mc-bar"></i><span class="mc-hi"></span></div><div class="mc-note"></div></div><div class="map-side"><div class="map-hud"></div></div><a class="map-attrib" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">Borders © OpenStreetMap contributors</a></div>
           <div class="strip-card"><div class="map-strip"></div></div>
         </div>
         <section class="charts-dock" id="chartsDock" aria-label="Charts"><div class="cd-win">
-        <button class="dock-toggle" id="dockToggle" aria-expanded="false" aria-controls="chartsDock"><span class="dt-ttl">Charts</span><span class="dt-sum" id="dockSum"></span><span class="dt-hint" id="dockHint">open</span><span class="dt-chev" aria-hidden="true">▲</span></button>
         <div class="charts-head" id="chartsHead" hidden>
           <div class="ch-title"><h3>Charts</h3><span class="hint" id="pinNote"></span></div>
           <div class="toolbar">
@@ -261,8 +277,8 @@
               </div>
               <div class="field dl-style"><label for="dlStyle">CSV number style</label>
                 <select id="dlStyle">
-                  <option value="eu">Excel in Italian / European: 1234,5 separated by ;</option>
-                  <option value="intl">International: 1234.5 separated by ,</option>
+                  <option value="intl">US / English Excel: 1234.5 separated by ,</option>
+                  <option value="eu">Italian / European Excel: 1234,5 separated by ;</option>
                 </select>
                 <div class="field-hint">Pick the one your Excel expects, so columns and decimals open correctly. Excel files (.xlsx) work everywhere.</div>
               </div>

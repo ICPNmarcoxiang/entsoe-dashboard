@@ -600,7 +600,7 @@ img.flag { width: 16px; height: 12px; border-radius: 2px; object-fit: cover; fle
   .source { font-size: 11px; padding: 5px 9px; }
   .layout { grid-template-columns: 1fr; }
   .sb-collapse { display: none; }
-  .sb-handle, .sb-top, .dock-toggle { display: none !important; }
+  .sb-handle, .sb-top { display: none !important; }
   .sidebar-toggle {
     position: sticky; top: 0; z-index: 25; display: flex; align-items: center; gap: 10px; width: calc(100% - 20px); margin: 10px 10px 0;
     padding: 11px 14px; border: 1px solid var(--border); border-radius: var(--radius-md); background: color-mix(in srgb, var(--surface-1) 92%, transparent);
@@ -674,7 +674,6 @@ img.flag { width: 16px; height: 12px; border-radius: 2px; object-fit: cover; fle
 .sb-pin:hover { color: var(--text-primary); border-color: var(--border-strong); }
 .sb-pin[aria-pressed="true"] { color: #fff; background: var(--accent); border-color: var(--accent); box-shadow: var(--accent-glow); }
 .sb-pin[aria-pressed="true"] svg { transform: rotate(-30deg); }
-.dock-toggle { display: none; }
 .sb-handle { display: none; }
 @media (min-width: 901px) {
   /* the panel always floats; pinned, the page makes room for it at once (animating the padding relaid out the page every frame) */
@@ -865,34 +864,42 @@ input[type="date"]::-webkit-calendar-picker-indicator { cursor: pointer; opacity
 :root[data-theme="light"] { --label-bg: rgba(255, 255, 255, .95); }
 .map-stage .map-label { box-shadow: 0 6px 16px rgba(0, 0, 0, .28); contain: layout paint; }
 
-/* ---- wide screens: the charts have their own page, one chart under the other ---- */
-.cd-win { display: contents; }
-.charts-launch { display: none; }
-@media (min-width: 901px) {
-  body.app-explorer .charts-launch { display: inline-flex; align-items: center; gap: 8px; position: absolute; z-index: 4; top: 16px; left: 50%; transform: translateX(-50%);
-    padding: 8px 14px 8px 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface-1); color: var(--text-primary); font: inherit; font-size: 13px; font-weight: 600;
-    box-shadow: var(--shadow-1); cursor: pointer; transition: border-color .15s, background .15s, transform .15s; }
-  body.app-explorer .charts-launch:hover { border-color: var(--accent); background: var(--accent-soft); transform: translateX(-50%) translateY(-1px); }
-  body.app-explorer .charts-launch svg { width: 17px; height: 17px; fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-  body.app-explorer .charts-launch b { min-width: 20px; padding: 1px 6px; border-radius: 999px; background: var(--accent); color: #fff; font-size: 11px; text-align: center; }
-  body.app-explorer .charts-launch b:empty { display: none; }
-  body.app-explorer .map-reset { top: 62px; }
+/* ---- the bar over the explorer: Charts | Map, the period (calendar), find a moment, export ---- */
+.view-bar { display: flex; align-items: center; gap: 8px 10px; flex-wrap: wrap; flex: none; margin: 0 0 10px; }
+.vb-seg { display: flex; gap: 2px; padding: 3px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border); }
+.vb-seg button { border: 0; background: none; color: var(--text-secondary); font: inherit; font-size: 13px; font-weight: 600; padding: 6px 16px; border-radius: 9px; cursor: pointer; transition: background .15s, color .15s; }
+.vb-seg button:hover { color: var(--text-primary); }
+.vb-seg button[aria-selected="true"] { background: linear-gradient(180deg, var(--accent-2), var(--accent)); color: #fff; box-shadow: var(--accent-glow); }
+.pbar { display: flex; align-items: stretch; gap: 4px; }
+.pb-step { width: 32px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--surface-2); color: var(--text-secondary); font-size: 10px; cursor: pointer; }
+.pb-step:hover { border-color: var(--accent); color: var(--text-primary); }
+.pb-now { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--surface-1); color: var(--text-primary); font: inherit; font-size: 13px; cursor: pointer; transition: border-color .15s, background .15s; }
+.pb-now:hover, .pb-now[aria-expanded="true"] { border-color: var(--accent); background: var(--accent-soft); }
+.pb-now svg { width: 16px; height: 16px; fill: none; stroke: var(--accent); stroke-width: 1.8; stroke-linecap: round; }
+.pb-now b { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pb-now span { font-size: 11.5px; color: var(--text-muted); white-space: nowrap; }
+.view-bar .dd:has(#findSel) { width: 230px; }
+.view-bar .dd:has(#csvFmt) { width: 220px; }
+.view-bar .dd-btn { min-height: 34px; padding: 5px 10px; font-size: 12.5px; }
+.vb-zoom { flex: 1; min-width: 0; font-size: 12px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vb-zoom b { color: var(--accent); font-weight: 600; margin-right: 4px; }
+.vb-zoom .linkbtn { margin-left: 6px; font-size: 12px; }
+.vb-export { display: flex; align-items: center; gap: 6px; }
+.vb-export .primary { padding: 7px 14px; font-size: 12.5px; white-space: nowrap; }
+.vb-seg { display: none; }
+body:not(.charts-page) .vb-zoom { visibility: hidden; }
+@media (min-width: 901px) { body.app-explorer .vb-seg { display: flex; } }
+#explorerEmpty:not([hidden]) ~ .view-bar, .view-bar:has(~ #explorerEmpty:not([hidden])) { display: none; }
 
-  /* the charts page: takes the map's place (hidden until the Charts button is pressed) */
-  /* closed: laid out off screen, so the charts are drawn at their real size and the page opens at once */
+/* ---- wide screens: the charts are the main view, one chart under the other; the map is the other view ---- */
+.cd-win { display: contents; }
+@media (min-width: 901px) {
+  /* charts view: the charts take the map's place */
+  /* map view: the charts are laid out off screen, so they are drawn at their real size and switch in at once */
   body.app-explorer:not(.charts-page) .charts-dock { display: flex; position: fixed; left: -300vw; top: var(--topbar); width: calc(100vw - 48px); height: calc(100vh - var(--topbar) - 20px); visibility: hidden; pointer-events: none; }
   body.app-explorer.charts-page #mapBox { display: none !important; }
   body.app-explorer.charts-page .charts-dock { display: flex; flex: 1; min-height: 0; animation: pageIn .32s cubic-bezier(.2, .8, .2, 1) both; }
   body.app-explorer .cd-win { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; border-radius: var(--radius); background: var(--surface-1); border: 1px solid var(--border); box-shadow: var(--shadow-1); overflow: hidden; }
-  body.app-explorer .dock-toggle { display: flex; align-items: center; gap: 14px; flex: none; height: 44px; padding: 0 16px 0 10px; border: 0; border-bottom: 1px solid var(--border);
-    background: var(--surface-1); color: var(--text-primary); font: inherit; cursor: pointer; text-align: left; }
-  body.app-explorer .dt-hint { order: -1; }
-  body.app-explorer .dt-hint::before { content: "← "; }
-  body.app-explorer .dt-ttl { font-size: 16px; font-weight: 650; }
-  body.app-explorer .dt-sum { flex: 1; min-width: 0; font-size: 12.5px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  body.app-explorer .dt-hint { padding: 6px 12px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--surface-2); font-size: 12.5px; color: var(--text-secondary); text-transform: capitalize; }
-  body.app-explorer .dock-toggle:hover .dt-hint { border-color: var(--accent); color: var(--text-primary); }
-  body.app-explorer .dt-chev { display: none; }
   body.app-explorer .charts-dock .charts-head { flex: none; margin: 0; padding: 6px 14px; border-bottom: 1px solid var(--border); background: var(--surface-1); }
   body.app-explorer .charts-dock .ch-title { display: none; }
   body.app-explorer .charts-dock .toolbar { margin: 0; padding: 0; gap: 6px 14px; flex-wrap: wrap; align-items: center; background: none; box-shadow: none; border: 0; position: static; }

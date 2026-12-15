@@ -4,7 +4,7 @@ import { resample } from '../core/frame.js';
 import { localToUtc, tzOffset, DAY, fmtLocal, fmtRange } from '../core/time.js';
 import { PANELS, buildPanel, setPinned, isCompact, baseOption } from './charts.js';
 import { renderHero } from './hero.js';
-import { orderIds, csvWide, defaultCsvStyle } from './export.js';
+import { orderIds, csvWide, csvStyle, CSV_KEY } from './export.js';
 import { PowerMap } from './map3d.js';
 import { THEME, initTheme, setTheme } from './theme.js';
 import { enhanceSelect, ddOpenIn } from './dropdown.js';
@@ -213,19 +213,24 @@ function initSidebar() {
   };
   placeHero();
   wide.addEventListener('change', placeHero);
-  // wide screens: the charts have their own page in place of the map (the browser's Back returns to the map)
-  // (narrow screens: they simply follow the map)
+  // wide screens: the charts are the main view; the map is one click away (remembered)
+  // (narrow screens: the charts simply follow the map)
   const setPage = on => {
+    for (const b of document.querySelectorAll('#viewBar [data-view]')) b.setAttribute('aria-selected', String((b.dataset.view === 'charts') === on));
     if (on === document.body.classList.contains('charts-page')) return;
     document.body.classList.toggle('charts-page', on);
-    $('chartsLaunch').setAttribute('aria-expanded', String(on));
-    window.scrollTo(0, 0);
+    if (app.strip && !app.strip.isDisposed?.()) app.strip.group = on ? 'strip' : 'explorer'; // a hidden strip would misplace the shared cursor
     requestAnimationFrame(() => window.dispatchEvent(new Event('resize'))); // charts and map take their new size
   };
-  $('chartsLaunch').onclick = () => { history.pushState({ charts: 1 }, '', location.href); setPage(true); };
-  $('dockToggle').onclick = () => { if (history.state?.charts) history.back(); else setPage(false); };
-  window.addEventListener('popstate', e => setPage(!!e.state?.charts));
-  $('dockHint').textContent = 'Map';
+  document.querySelectorAll('#viewBar [data-view]').forEach(b => {
+    b.onclick = () => { const on = b.dataset.view === 'charts'; localStorage.setItem('entsoe-view', on ? 'charts' : 'map'); setPage(on); };
+  });
+  setPage(localStorage.getItem('entsoe-view') !== 'map');
+  // export: every chart shown, for the zoomed range, in the chosen number format
+  $('csvFmt').value = csvStyle();
+  $('csvFmt').onchange = () => { localStorage.setItem(CSV_KEY, $('csvFmt').value); const d = $('dlStyle'); if (d) d.value = $('csvFmt').value; };
+  $('exportRange').onclick = exportRange;
+  $('findSel').onchange = () => { const k = $('findSel').value; if (!k) return; $('findSel').value = ''; $('findSel').dispatchEvent(new Event('change')); findMoment(k); };
   $('sidebarToggle').onclick = () => {
     const open = !document.body.classList.contains('sidebar-open');
     document.body.classList.toggle('sidebar-open', open);
@@ -238,6 +243,7 @@ function initSidebar() {
     onClose: () => { if (!$('sidebar').matches(':hover')) peek(false); },
   });
   $('periodNow').onclick = () => pickRange($('periodNow'));
+  $('pbNow').onclick = () => pickRange($('pbNow'));
   $('customBtn').onclick = () => pickRange($('periodNow'));
   $('displayOpts').open = localStorage.getItem('entsoe-display-open') === '1';
   $('displayOpts').ontoggle = () => localStorage.setItem('entsoe-display-open', $('displayOpts').open ? '1' : '');
@@ -318,6 +324,7 @@ function syncSidebar() {
   const days = Math.round((Date.parse(state.to) - Date.parse(state.from)) / DAY) + 1;
   $('periodLen').textContent = `${days} day${days === 1 ? '' : 's'}`;
   $('periodTxt').textContent = fmtRange(Date.parse(state.from), Date.parse(state.to));
+  $('pbTxt').textContent = $('periodTxt').textContent; $('pbLen').textContent = $('periodLen').textContent;
   const resTxt = { '15min': '15 min', hour: 'Hour', day: 'Day', week: 'Week', month: 'Month' }[state.res] ?? state.res;
   $('displaySum').textContent = `${resTxt} · ${state.unit} · ${state.tz === 'zone' ? 'local time' : state.tz === 'UTC' ? 'UTC' : 'CET'}`;
   $('sidebarSummary').innerHTML = `<b>${esc(AREA_BY_KEY[state.zone]?.label ?? state.zone)}</b> · ${fmtDay(state.from)} → ${fmtDay(state.to)}`;
@@ -509,9 +516,9 @@ function renderExplorer() {
       a.click();
     };
   });
-  const nCharts = host.querySelectorAll('.chartbox').length;
-  $('launchN').textContent = nCharts || '';
-  $('dockSum').textContent = `${nCharts} chart${nCharts === 1 ? '' : 's'} · ${periodTxt}`;
+  app.R = R; app.exportIds = built.flatMap(x => x.b?.ids ?? []);
+  if (win) requestAnimationFrame(() => app.charts.forEach(c => c.resize())); // rows share the height: size each chart once all are in
+  zoomInfo();
   renderMap(frame, R, opts);
   loadChoro(frame, R);
   if (empty.length) {
@@ -538,7 +545,7 @@ function renderExplorer() {
       const v = e.axesInfo?.find(a => a.axisDim === 'x')?.value;
       if (v !== undefined && pinnedAt === null) app.map?.setTime(v);
     });
-    chart.on('dataZoom', () => markMapHour());
+    chart.on('dataZoom', () => { markMapHour(); zoomInfo(); });
     chart.on('finished', () => { if (!chart.__markedOnce) { chart.__markedOnce = true; markMapHour(); } });
   }
 }
@@ -563,7 +570,8 @@ function renderMap(frame, R, opts) {
   if (sid) {
     const b = buildStrip(R, sid);
     const strip = echarts.init(stripEl, null, { renderer: 'canvas' });
-    strip.group = 'explorer';
+    strip.group = document.body.classList.contains('charts-page') ? 'strip' : 'explorer'; // linked to the charts only while the map is shown
+    app.strip = strip;
     strip.setOption(b);
     strip.dispatchAction({ type: 'takeGlobalCursor', key: 'dataZoomSelect', dataZoomSelectActive: true });
     app.charts.unshift(strip);
@@ -658,9 +666,10 @@ function markMapHour(t) {
 
 // While the map plays, move the cursor of every chart to the same hour.
 function showTimeInCharts(t) {
-  if (pinnedAt !== null || !app.charts.length) return;
-  const x = app.charts[0].convertToPixel({ xAxisIndex: 0 }, t + 1);
-  for (const c of app.charts) c.dispatchAction({ type: 'showTip', x, y: c.getHeight() / 3 });
+  const vis = shownCharts();
+  if (pinnedAt !== null || !vis.length) return;
+  const x = vis[0].convertToPixel({ xAxisIndex: 0 }, t + 1);
+  for (const c of vis) c.dispatchAction({ type: 'showTip', x, y: c.getHeight() / 3 });
 }
 
 // ---- click to pin the hour line in all panels; click again in any panel to release ----
@@ -689,8 +698,14 @@ function setupPinning(R) {
 function showPinned() {
   if (pinnedAt === null) return;
   // aligned panels share the same x pixel for a given time
-  const x = app.charts[0].convertToPixel({ xAxisIndex: 0 }, pinnedAt + 1);
-  for (const c of app.charts) c.dispatchAction({ type: 'showTip', x, y: c.getHeight() / 3 });
+  const vis = shownCharts(); if (!vis.length) return;
+  const x = vis[0].convertToPixel({ xAxisIndex: 0 }, pinnedAt + 1);
+  const i = app.R?.t.indexOf(pinnedAt) ?? -1;
+  for (const c of vis) {
+    // by data index where the series follows the period's hours (exact even right after a zoom), else by position
+    if (i >= 0 && c.getOption().series?.[0]?.data?.length === app.R.t.length) c.dispatchAction({ type: 'showTip', seriesIndex: 0, dataIndex: i });
+    else c.dispatchAction({ type: 'showTip', x, y: c.getHeight() / 3 });
+  }
 }
 // The pinned hour is drawn as a fixed mark line on each chart (mouse movement can't hide it).
 const PIN_LINE = { symbol: 'none', silent: true, label: { show: false }, lineStyle: { color: '#3d4148', width: 1.2, type: 'dashed' } };
@@ -733,10 +748,61 @@ function showPinNote(label) {
     : (matchMedia('(pointer: coarse)').matches ? 'Tap a chart to read values and pin that hour in all panels' : 'Hover to read values · click a chart to pin that hour in all panels · drag to zoom');
 }
 
+/** The time range the charts show now: the zoomed part, or the whole period. */
+/** The charts on screen now (the map's price strip is hidden in the charts view, the charts in the map view). */
+const shownCharts = () => app.charts.filter(c => !c.isDisposed?.() && c.getDom().offsetWidth > 0 && c.getDom().closest('#chartsDock, #mapBox')?.checkVisibility?.() !== false);
+function zoomExtent() {
+  const R = app.R; const c = shownCharts().find(x => x !== app.strip) ?? app.charts[0];
+  try { const [lo, hi] = c.getModel().getComponent('xAxis', 0).axis.scale.getExtent(); if (hi > lo) return [lo, hi, lo > R.xMin + 1 || hi < R.xMax - 1]; } catch { /* no chart yet */ }
+  return [R?.xMin, R?.xMax, false];
+}
+let zoomRaf = 0;
+function zoomInfo() {
+  if (zoomRaf) return;
+  zoomRaf = requestAnimationFrame(() => {
+    zoomRaf = 0;
+    if (!app.R || !app.charts.length) { $('zoomInfo').textContent = ''; return; }
+    const [lo, hi, zoomed] = zoomExtent(); const res = app.R.res === 'month' || app.R.res === 'year' ? app.R.res : 'hour';
+    $('zoomInfo').innerHTML = zoomed ? `<b>Zoom</b> ${esc(fmtLocal(lo, res))} → ${esc(fmtLocal(hi, res))} <button type="button" class="linkbtn" id="zoomAll">whole period</button>` : 'Whole period · drag on a chart to zoom';
+    $('zoomAll')?.addEventListener('click', () => $('resetZoom').click());
+  });
+}
+/** Jump to a special moment of the period: every chart zooms on it and the hour is pinned. */
+function findMoment(kind) {
+  const R = app.R; if (!R || !app.charts.length) return;
+  const v = id => R.cols[id]?.values;
+  const load = v('load'); const gen = v('gen:total'); const price = v('price'); const imp = v('netflow:total');
+  const diff = (a, b) => a && b ? a.map((x, i) => x - b[i]) : null;
+  const pick = {
+    loadMax: [load, 1, 'demand'], genMin: [gen, -1, 'generation'], gapMax: [diff(load, gen), 1, 'demand and generation'], gapMin: [diff(load, gen), -1, 'demand and generation'],
+    priceMax: [price, 1, 'prices'], priceMin: [price, -1, 'prices'], impMax: [imp, 1, 'cross-border flows'], impMin: [imp, -1, 'cross-border flows'],
+  }[kind];
+  const [x, sign, what] = pick;
+  let best = -1;
+  if (x) for (let i = 0; i < x.length; i++) if (Number.isFinite(x[i]) && (best < 0 || sign * x[i] > sign * x[best])) best = i;
+  if (best < 0) { message('info', `No ${what} data in this view: turn on the chart that shows it, or pick another period.`); return; }
+  const t = R.t[best]; const step = (R.t[1] - R.t[0]) || 3600e3;
+  const lo = Math.max(R.xMin, t - 36 * step); const hi = Math.min(R.xMax, t + 36 * step);
+  for (const c of app.charts) c.dispatchAction({ type: 'dataZoom', startValue: lo, endValue: hi });
+  // pin once every chart has redrawn the zoom (else the values shown would be those of the old view)
+  let done = false; const c0 = shownCharts()[0] ?? app.charts[0];
+  const go = () => { if (done) return; done = true; c0.off('finished', go); pin(t, R); zoomInfo(); };
+  c0.on('finished', go); setTimeout(go, 400);
+}
+function exportRange() {
+  const R = app.R; if (!R) return;
+  const [lo, hi] = zoomExtent();
+  const rows = [...R.t.keys()].filter(i => R.t[i] >= lo && R.t[i] <= hi);
+  const ids = orderIds([...new Set(app.exportIds)].filter(id => R.cols[id]));
+  const day = t => new Date(t).toISOString().slice(0, 10);
+  const meta = { zones: [state.zone], from: state.from, to: state.to, res: R.res, tz: R.tz };
+  download(`${state.zone}_${day(R.t[rows[0]] ?? lo)}_${day(R.t[rows.at(-1)] ?? hi)}_${R.res}.csv`, csvWide([{ zone: state.zone, R, ids }], meta, csvStyle(), rows), 'text/csv;charset=utf-8');
+}
+
 function panelCsv(title, R, ids) {
   const cols = orderIds(ids.filter(id => R.cols[id]));
   const meta = { zones: [state.zone], from: state.from, to: state.to, res: R.res, tz: R.tz };
-  const style = localStorage.getItem('entsoe-csv-style') || defaultCsvStyle();
+  const style = csvStyle();
   download(`${state.zone}_${title.replace(/\W+/g, '_')}_${state.from}_${state.to}.csv`, csvWide([{ zone: state.zone, R, ids: cols }], meta, style), 'text/csv;charset=utf-8');
 }
 
